@@ -1,14 +1,15 @@
-clear LESO_Position LESO_Attitude;
 addpath('Analysis\May 2 Tests\');
-fileList = dir('Analysis\May 2 Tests\*.csv')
-addpath('.')
-addpath("Controls\LESO\")
-addpath("Helper")
-
+fileList = dir('Analysis\May 2 Tests\*.csv');
+addpath('.');
+addpath('Controls\LESO\');
+addpath('Helper');
 
 constants6DoF = LoadTOADParams(0);
 
-for i = 1:length(fileList)
+numFlights = length(fileList);
+Data = repmat(struct('Time', [], 'State', [], 'Sensors', [], 'Control', [], 'Flags', [], 'Analysis', []), 1, numFlights);
+
+for i = 1:numFlights
     currentFile = fullfile(fileList(i).folder, fileList(i).name);
     flightData = readtable(currentFile);
 
@@ -39,94 +40,82 @@ for i = 1:length(fileList)
     Data(i).Flags.GND_flag = flightData.GND_flag;
     Data(i).Flags.Armed = flightData.flight_armed;
 
-    Data(i).Analysis.Inputs = [Data(i).Control.Outputs.Gimbal, Data(i).Control.Outputs.Thrust_N, Data(i).Control.Outputs.Roll_RadSec2];
-    totalDim = size(Data(i).State.Quat);
-    massFlow = zeros(totalDim(1), 2);
-    
+    % Negative signs because of the rTB error 
+    Data(i).Analysis.Inputs = [-deg2rad(flightData.gimbal_yaw_raw), -deg2rad(flightData.gimbal_pitch_raw), ...
+                               Data(i).Control.Outputs.Thrust_N, Data(i).Control.Outputs.Roll_RadSec2 * constants6DoF.J(3,3)];
+
+    nSteps = length(Data(i).Time);
+    massFlow = zeros(nSteps, 2);
     Data(i).Analysis.State = [Data(i).State.Quat, Data(i).State.Pos, Data(i).State.Vel, Data(i).Sensors.Post.Gyro, massFlow];
-    n = size(Data(i).Analysis.State);
-    for j = 1:n(1)
 
-        
-    LESO_struct(j).gndFlag = Data(i).Flags.GND_flag(j);
-    LESO_struct(j).state = Data(i).Analysis.State(j, :);
-    LESO_struct(j).trg = 0;
-    if(isnan(Data(i).Analysis.Inputs(j, :)))
-    LESO_struct(j).u_cmd = Data(i).Analysis.Inputs(j, :);
-    else
-        LESO_struct(j).u_cmd = [0,0,0,0];
+    %% Manual iteration loop 
+    clear LESO_Position LESO_Attitude;
+    distLESO = zeros(6, nSteps);
+    for k = 1:nSteps
+        u_k = Data(i).Analysis.Inputs(k, :);
+        if any(isnan(u_k))
+            u_k(isnan(u_k)) = 0;
+        end
+        distLESO(:, k) = LESO_Sequence(Data(i).Flags.GND_flag(k), Data(i).Analysis.State(k, :), 0, u_k, constants6DoF, Data(i).Time(k));
     end
-    LESO_struct(j).time = Data(i).Time(j);
-    end
-
-    % disp(LESO_struct(floor(j/2)).gndFlag)
-    % size([Data(i).Flags.GND_flag, Data(i).Analysis.State, Data(i).Analysis.State, Data(i).Analysis.Inputs, Data(i).Time])
-
-    % arrayfun(@(leso_inp) disp(leso_inp.state), LESO_struct);
-
-  
-    % arrayfun(@(leso_inp) LESO_Position(leso_inp.gndFlag, leso_inp.state, leso_inp.trg, leso_inp.u_cmd, L_Thrust, constants6DoF, leso_inp.time)', LESO_struct, 'UniformOutput',false);
-    % LESO_Position(LESO_struct.gndFlag, LESO_struct.state, LESO_struct.trg, LESO_struct.u_cmd, L_Thrust, constants6DoF, LESO_struct.time);
-    % LESO_Attitude(LESO_struct.gndFlag, LESO_struct.state, LESO_struct.trg, LESO_struct.u_cmd, L_Att, constants6DoF, LESO_struct.time);
-    [Data(i).Analysis.A_Dist_x, Data(i).Analysis.A_Dist_y, Data(i).Analysis.A_Dist_z] =  arrayfun(@(leso_inp) leso_pos_transpose(leso_inp, constants6DoF) , LESO_struct);
-    [Data(i).Analysis.U_Dist_x, Data(i).Analysis.U_Dist_y, Data(i).Analysis.U_Dist_z] =  arrayfun(@(leso_inp) leso_att_transpose(leso_inp, constants6DoF), LESO_struct);
-
-    Data(i).Analysis.A_Dist = [Data(i).Analysis.A_Dist_x; Data(i).Analysis.A_Dist_y; Data(i).Analysis.A_Dist_z];
-    Data(i).Analysis.U_Dist = [Data(i).Analysis.U_Dist_x; Data(i).Analysis.U_Dist_y; Data(i).Analysis.U_Dist_z];
-   
+    Data(i).Analysis.Dist_LESO = distLESO;
+    Data(i).Analysis.A_Dist = distLESO(1:3, :);
+    Data(i).Analysis.U_Dist = distLESO(4:6, :);
 end
-%% 
+
+%% Plots
 set(0, 'DefaultFigureWindowStyle', 'docked');
 
-Index = 5;
-dt = mean(diff(Data(Index).Time)); 
-if dt > 0
-    fs = 1 / dt;
-else
-    fs = 400; 
-end
+Index = 3;
+t = Data(Index).Time;
+transLabels = {'X-Axis (North)', 'Y-Axis (West)', 'Z-Axis (Up)'};
 
-numFlights = length(Data);
-windowSize = 256;                  
-overlap = floor(windowSize * 0.9); 
-nfft = 2048;                       
-axisLabels = {'X-Axis', 'Y-Axis', 'Z-Axis'};
-
-K_I = [2;2;5];
-
-figure('Name', sprintf("LESO vs Velocity Integrator Error: Flight %d", Index));
-for ax = 1:3 
-    subplot(3,1,ax);
-    integratorVel = Data(Index).Control.Integ.Vel(:, ax) * K_I(ax);
-
-    LESO_vec = Data(Index).Analysis.A_Dist(ax, :)';
-   
+figure('Name', sprintf('LESO Translational Disturbance vs Velocity Integrator: Flight %d', Index));
+for ax = 1:3
+    subplot(3, 1, ax);
     hold on;
-    plot(integratorVel, 'r', 'DisplayName', 'Integrator')
-    plot(LESO_vec, 'b', 'DisplayName', 'LESO')
+    plot(t, -Data(Index).Control.Integ.Vel(:, ax), 'r', 'DisplayName', '-Vel Integrator (m/s^2)');
+    plot(t, Data(Index).Analysis.A_Dist(ax, :)', 'b', 'DisplayName', 'LESO a_{dist} (m/s^2)');
     hold off;
+    grid on;
+    title(transLabels{ax});
+    ylabel('Accel (m/s^2)');
     legend('Location', 'best');
+    if ax == 3
+        xlabel('Time (s)');
+    end
 end
 
+% Rotational comparison in actuator trim units:
+% Converts the ang. rate disturbance estimates into actuator units using
+% the flight integrator gains 
+K_I_att = [0.4714045, 0.4714045, 1.581139];
+T_safe = max(Data(Index).Control.Outputs.Thrust_N, 1e-3);
+rTB = constants6DoF.rTB;
+J_diag = diag(constants6DoF.J);
 
+lesoRotTrim = [rad2deg(J_diag(1) * Data(Index).Analysis.U_Dist(1, :)' ./ (rTB * T_safe)), ...
+               rad2deg(J_diag(2) * Data(Index).Analysis.U_Dist(2, :)' ./ (rTB * T_safe)), ...
+               -Data(Index).Analysis.U_Dist(3, :)'];
+intRotTrim  = [rad2deg(-K_I_att(1) * Data(Index).Control.Integ.Att(:, 1)), ...
+               rad2deg(-K_I_att(2) * Data(Index).Control.Integ.Att(:, 2)), ...
+               K_I_att(3) * Data(Index).Control.Integ.Att(:, 3)];
 
+rotLabels = {'Body X-Axis (Gimbal Yaw Trim)', 'Body Y-Axis (Gimbal Pitch Trim)', 'Body Z-Axis (Roll Trim)'};
+rotUnits  = {'Gimbal Yaw (deg)', 'Gimbal Pitch (deg)', 'Roll Accel (rad/s^2)'};
 
-function [x, y, z]= leso_pos_transpose(leso_inp, constants6DoF)
-L_Thrust = constants6DoF.L_Thrust;
-a_dist = LESO_Position(leso_inp.gndFlag, leso_inp.state, leso_inp.trg, leso_inp.u_cmd, L_Thrust, constants6DoF, leso_inp.time);
-
-x = a_dist(1);
-y = a_dist(2);
-z = a_dist(3);
-
-end
-
-function [x, y, z]= leso_att_transpose(leso_inp, constants6DoF)
-L_Att = constants6DoF.L_Att;
-a_dist = LESO_Attitude(leso_inp.gndFlag, leso_inp.state, leso_inp.trg, leso_inp.u_cmd, L_Att, constants6DoF, leso_inp.time);
-
-x = a_dist(1);
-y = a_dist(2);
-z = a_dist(3);
-
+figure('Name', sprintf('LESO Rotational Trim vs Attitude Integrator: Flight %d', Index));
+for ax = 1:3
+    subplot(3, 1, ax);
+    hold on;
+    plot(t, intRotTrim(:, ax), 'r', 'DisplayName', 'Attitude Integrator Trim');
+    plot(t, lesoRotTrim(:, ax), 'b', 'DisplayName', 'LESO Actuator Trim');
+    hold off;
+    grid on;
+    title(rotLabels{ax});
+    ylabel(rotUnits{ax});
+    legend('Location', 'best');
+    if ax == 3
+        xlabel('Time (s)');
+    end
 end
