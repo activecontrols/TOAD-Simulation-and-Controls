@@ -67,9 +67,11 @@ sources = {
     'LESO_Position.cpp'
     'LESO_Attitude.cpp'
     'ASTRAv2_Controller.cpp'
-    'TrajectoryManager.cpp'
     'controller_and_estimator.cpp'
     'ASTRAv2_SMEX.cpp'
+    'AbortCode/allocateControls.cpp'
+    'AbortCode/computeAbort.cpp'
+    'AbortCode/flatnessInvert.cpp'
 };
 
 abortCpp = dir(fullfile(abortDir, '*.cpp'));
@@ -85,8 +87,8 @@ headers = {
     'matlab_funcs.h'
     'astra_structs.h'
     'controller_and_estimator.h'
-    'TrajectoryManager.h'
     'ASTRA_Trajectory_Data.h'
+    'AbortCode.h'
 };
 
 abortHdr = dir(fullfile(abortDir, '*.h'));

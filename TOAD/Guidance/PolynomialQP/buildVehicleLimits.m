@@ -8,7 +8,7 @@ function Limits = buildVehicleLimits(Constants, Opts)
     MaxRollRate = 5;
     MaxTilt = deg2rad(30);
     MinSegTime = 0.2;
-    DtSample = 0.1;
+    DtSample = 0.2;
 
     % Vehicle selection
     veh = Constants.Vehicle;

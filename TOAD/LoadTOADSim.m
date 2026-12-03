@@ -40,11 +40,11 @@ u0 = [0; 0; constants6DoF.g * constants6DoF.m_wet; 0];
         max_x_trans([3, 6]) = 0.4;
     else
         % ASTRAv2 Tuning
-        max_x_trans = 1.2 * ones(1,6);
-        max_x_trans([3, 6]) = 0.4;
+        max_x_trans = 2.5 * ones(1,6);
+        max_x_trans([3, 6]) = 1.5;
     end
     constants6DoF.Q_trans = diag(1 ./ max_x_trans.^2);
-    max_a_trans = 1.2; 
+    max_a_trans = 0.5; 
     constants6DoF.R_trans = eye(3) .* (1 / max_a_trans^2);
     constants6DoF.OmegaThr = 2.5;
     
@@ -55,7 +55,7 @@ u0 = [0; 0; constants6DoF.g * constants6DoF.m_wet; 0];
         constants6DoF.R_rot = diag([35, 35, 1/4^2]);
     else
         % ASTRAv2 Tuning
-        max_x_rot = [0.2, 0.2, 0.2, 0.8, 0.8, 0.6];
+        max_x_rot = [0.25, 0.25, 0.2, 0.8, 0.8, 0.6];
         constants6DoF.R_rot = diag([70, 70, 1/0.10^2]);
     end
 
@@ -87,7 +87,7 @@ u0 = [0; 0; constants6DoF.g * constants6DoF.m_wet; 0];
 %% Trajectory Params
     % Pick a trajectory filename (e.g. "TOAD_Backflip_v001",
     % "ASTRA_Circle_v001")
-    filename = "ASTRA_Hover_v001";
+    filename = "ASTRA_FLT_HOVER_v001";
     
     % Resolve trajectory CSV file path
     traj_dir = fullfile(pwd, 'Guidance', 'Trajectories');
