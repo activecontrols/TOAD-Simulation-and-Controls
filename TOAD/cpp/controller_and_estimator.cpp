@@ -16,7 +16,7 @@ Vector6 xhat_att;
 Vector4 last_U_cmd;
 float last_thrust;
 bool last_GND;
-const float tau = 0.0;
+const float tau = 0.001;
 
 // Hand off ground attitude/pos/vel/gyro-bias covariance and reset OU mag-bias slack for flight.
 static void init_flight_covariance() {
@@ -56,29 +56,44 @@ Matrix3_3 get_vel_cov_mtx(GPS_State gps_state) {
 
 void init_controller_and_estimator_constants() {
   constantsASTRA.g = 9.8015;
-  constantsASTRA.m = 1.1690;
+  constantsASTRA.m = 1.21180;
   constantsASTRA.mag << 0.38535, 0.03198, -0.9222;
-  constantsASTRA.rTB = 0.26f; // TODO: Check if true
+  constantsASTRA.rTB = 0.26f; 
   constantsASTRA.MaxThrust = 16.0f;
-  constantsASTRA.J << 0.067f, 0.067f, 0.02f;
+  constantsASTRA.J << 0.099f, 0.098f, 0.02f;
   constantsASTRA.K_I = Matrix3_3::Identity();
   constantsASTRA.K_I.diagonal() << 0.15f, 0.15f, 0.05f;
   constantsASTRA.Q = Q_gen();
 
   // Gain Matrices (TODO: Check values)
   constantsASTRA.K_trans << 
-    9.982694e-01, 0, 0, 1.730052e+00, 0, 0, 
-    0, 9.982694e-01, 0, 0, 1.730052e+00, 0, 
-    0, 0, 2.988404e+00, 0, 0, 3.861005e+00;  
-  constantsASTRA.K_rot << 
-    -5.867653e-01, -7.171442e-05, -6.699845e-06, -2.179070e-01, 1.061392e-06, 5.317069e-06, 
-    7.171184e-05, -5.867654e-01, -1.629788e-05, -1.043975e-06, -2.179071e-01, 2.393766e-06, 
-    -1.919781e-05, -6.319698e-06, 8.237270e-01, -4.350950e-06, -1.350637e-06, 2.299779e-01; 
+    1.360719e+00, 0, 0, 2.138456e+00, 0, 0, 
+    0, 1.360719e+00, 0, 0, 2.138456e+00, 0, 
+    0, 0, 3.732627e+00, 0, 0, 4.625771e+00; 
 
-  constantsASTRA.L_Thrust << 5.616296e-03, 0, 0, 2.005830e-03, 0, 0, 0, 4.727018e-03, 4.929804e-06, 0, 2.010921e-03, 2.808143e-08, 0, 5.023681e-06, 5.088132e-03, 0, -1.601761e-07, 2.006986e-03,
-      1.889238e-04, -9.886904e-10, 0, 1.123218e-02, 0, 0, 0, 9.157307e-04, -2.406860e-05, 0, 9.845408e-03, -4.535823e-07, 0, 3.624535e-06, 2.974015e-04, 0, -3.739723e-07, 9.309009e-03, 5.350414e-04,
-      -2.769941e-09, 0, 1.575495e-02, 1.030446e-10, 0, 0, 2.273589e-03, -5.977943e-05, 0, 1.205917e-02, -1.064738e-06, 0, 8.297828e-06, 6.894103e-04, 0, -8.723946e-07, 1.079742e-02;
-  constantsASTRA.L_Att << 6.808373e-03, 0, 0, 0, 8.123445e-03, 0, 0, 0, 8.123349e-03, 5.788234e-03, 0, 0, 0, 8.242795e-03, 0, 0, 0, 8.194591e-03;
+  constantsASTRA.K_rot << 
+    -5.390469e-01, 0, 0, -2.277409e-01, 0, 0, 
+    0, -5.390225e-01, 0, 0, -2.269676e-01, 0, 
+    0, 0, 4.945653e-01, 0, 0, 2.167021e-01; 
+
+  constantsASTRA.L_Thrust << 
+    2.556756e-03, 0, 0, 2.002582e-03, 0, 0, 
+    0, 2.233699e-03, -6.373573e-07, 0, 2.005235e-03, -1.085053e-09, 
+    0, -7.332411e-07, 2.153798e-03, 0, -9.554908e-09, 2.005244e-03, 
+    3.326671e-05, 0, -1.548573e-10, 5.113415e-03, 0, 0, 
+    0, 8.344375e-04, -5.535070e-06, 0, 4.478745e-03, 9.949997e-07, 
+    0, 6.768098e-07, 8.254729e-04, 0, 8.827467e-07, 4.319192e-03, 
+    4.288913e-05, 0, -1.972116e-10, 3.265193e-03, 0, 0, 
+    0, 9.512914e-04, -6.141253e-06, 0, 2.495891e-03, 1.064201e-06, 
+    0, 1.123795e-06, 9.080619e-04, 0, 9.399669e-07, 2.320444e-03; 
+
+  constantsASTRA.L_Att << 
+    4.644593e-03, 0, 0, 
+    0, 5.542301e-03, 0, 
+    0, 0, 5.542256e-03, 
+    2.693731e-03, 0, 0, 
+    0, 3.836840e-03, 0, 
+    0, 0, 3.814403e-03; 
 
   constantsASTRA.R = Matrix6_6::Zero();
   constantsASTRA.R.block<3, 3>(0, 0) = Matrix3_3::Identity() * 0.002f;
@@ -160,6 +175,9 @@ Controller_Output get_controller_output(Controller_Input ci, const Vector15 &X_t
   last_U_cmd = raw_co;
   if (ci.GND_val) {
     raw_co = Vector4::Zero();
+
+    // This is to be done only in MATLAB, it's to avoid spool up when GND switches to zero and vehicle going underground
+    raw_co(2) = constantsASTRA.g * constantsASTRA.m;
   }
   last_thrust = raw_co(2);
   last_GND = ci.GND_val;

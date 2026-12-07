@@ -10,7 +10,7 @@ function xdot = ActuatorDynamics(x, u)
     xdot(4) = 0;                                 % Unused 
     
     % Thrust and Roll dynamics
-    tau = 0.01;
+    tau = 0.02;
     xdot(5) = (1 / tau) * (u(3) - x(5));
     xdot(6) = (1 / (tau / 2)) * (u(4) - x(6));
 end
