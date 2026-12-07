@@ -21,10 +21,10 @@ if constants6DoF.Vehicle == 1
     constants6DoF.m_wet = constants6DoF.m_dry + constants6DoF.OxMass + constants6DoF.FuMass;
 elseif constants6DoF.Vehicle == 0
     % ASTRA Parameters
-    constants6DoF.m_dry = 1.1690;
+    constants6DoF.m_dry = 1.2118;
     constants6DoF.g = 9.80145; 
     constants6DoF.rTB = 0.26;
-    constants6DoF.J = diag([0.067 0.067 0.02]);
+    constants6DoF.J = diag([0.099 0.098 0.02]);
     constants6DoF.MaxThrust = 16;  
     constants6DoF.MaxMdot = 0;
     constants6DoF.OF = 1;
