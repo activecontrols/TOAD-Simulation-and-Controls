@@ -38,29 +38,26 @@ u0 = [0; 0; constants6DoF.g * constants6DoF.m_wet; 0];
         % TOAD Tuning
         max_x_trans = 1.3 * ones(1,6);
         max_x_trans([3, 6]) = 0.4;
+        constants6DoF.OmegaThr = 0.55;
+
+        max_x_rot = [0.12, 0.12, 0.12, 0.22, 0.22, 0.21];
+        constants6DoF.R_rot = diag([35, 35, 1/4^2]);
+        constants6DoF.OmegaAtt = 1.25;
     else
-        % ASTRAv2 Tuning
-        max_x_trans = 1.1 * ones(1,6);
-        max_x_trans([3, 6]) = 0.4;
+        % Outer Loop (ASTRAv2)
+        max_x_trans = [0.95, 0.95, 0.38, 1.00, 1.00, 0.44];
+        max_a_trans = 1.5;
+        constants6DoF.OmegaThr = 0.55;
+        
+        % Inner Loop (ASTRAv2)
+        max_x_rot = [0.19, 0.19, 0.20, 0.78, 0.78, 0.65];
+        constants6DoF.R_rot = diag([68, 68, 105]);
+        constants6DoF.OmegaAtt = 1.25;
     end
     constants6DoF.Q_trans = diag(1 ./ max_x_trans.^2);
     max_a_trans = 1.5; 
     constants6DoF.R_trans = eye(3) .* (1 / max_a_trans^2);
-    constants6DoF.OmegaThr = 1.0;
-    
-    % Inner Loop
-    if Vehicle == 1
-        % TOAD Tuning
-        max_x_rot = [0.12, 0.12, 0.12, 0.22, 0.22, 0.21];
-        constants6DoF.R_rot = diag([35, 35, 1/4^2]);
-    else
-        % ASTRAv2 Tuning
-        max_x_rot = [0.22, 0.22, 0.2, 0.9, 0.9, 0.6];
-        constants6DoF.R_rot = diag([70, 70, 1/0.10^2]);
-    end
-
     constants6DoF.Q_rot = diag(1 ./ max_x_rot.^2);
-    constants6DoF.OmegaAtt = 1.5;
 
     constants6DoF.K_Trans = [9.583831e-01, 0, 0, 1.683824e+00, 0, 0;
         0, 9.583831e-01, 0, 0, 1.683824e+00, 0;
