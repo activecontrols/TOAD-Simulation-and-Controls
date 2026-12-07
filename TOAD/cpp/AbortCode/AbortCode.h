@@ -7,7 +7,7 @@
 // Guidance Constants
 constexpr float ABORT_HOVER_ALT = 1.0f;       
 constexpr float ABORT_R_MAX = 3.0f;           
-constexpr float ABORT_DT_SAMPLE = 0.2f;       
+constexpr float ABORT_DT_SAMPLE = 0.1f;       
 constexpr int ABORT_MAX_POINTS = 100;         
 constexpr float ABORT_MIN_SEG_TIME = 0.2f;    
 constexpr float ABORT_MAX_T1 = 15.0f;         
