@@ -16,7 +16,7 @@ Vector6 xhat_att;
 Vector4 last_U_cmd;
 float last_thrust;
 bool last_GND;
-const float tau = 0.002; // seconds - time constant for ema low pass filter applied to gimbal angles
+const float tau = 0.0;
 
 // Hand off ground attitude/pos/vel/gyro-bias covariance and reset OU mag-bias slack for flight.
 static void init_flight_covariance() {

@@ -46,14 +46,14 @@ t18 = m_ipa./2.0;
 t19 = m_ipa./4.0;
 t20 = m_lox./2.0;
 t21 = m_lox./4.0;
-t22 = m_ipa+m_lox+1.169;
-t23 = m_ipa+m_lox+3.0394e-1;
+t22 = m_ipa+m_lox+1.2118;
+t24 = m_ipa+m_lox+3.15068e-1;
 t15 = t6.*2.0;
 t16 = t7.*2.0;
 t17 = t8.*2.0;
-t24 = 1.0./t22;
-mt1 = [omega1.*q1.*(-1.0./2.0)-(omega2.*q2)./2.0-(omega3.*q3)./2.0;(omega1.*q0)./2.0-(omega2.*q3)./2.0+(omega3.*q2)./2.0;(omega2.*q0)./2.0+(omega1.*q3)./2.0-(omega3.*q1)./2.0;omega1.*q2.*(-1.0./2.0)+(omega2.*q1)./2.0+(omega3.*q0)./2.0;v1;v2;v3;t24.*(t5.*thrust.*(t11-t12)+t2.*t3.*thrust.*(t10+t13)-t3.*t4.*thrust.*(t16+t17-1.0));t24.*(t5.*thrust.*(t15+t17-1.0)+t3.*t4.*thrust.*(t11+t12)-t2.*t3.*thrust.*(t9-t14))];
-mt2 = [-t24.*(m_ipa.*9.801450000000001+m_lox.*9.801450000000001+t5.*thrust.*(t9+t14)+t2.*t3.*thrust.*(t15+t16-1.0)+t3.*t4.*thrust.*(t10-t13)+1.145789505e+1)];
+t23 = 1.0./t22;
+mt1 = [omega1.*q1.*(-1.0./2.0)-(omega2.*q2)./2.0-(omega3.*q3)./2.0;(omega1.*q0)./2.0-(omega2.*q3)./2.0+(omega3.*q2)./2.0;(omega2.*q0)./2.0+(omega1.*q3)./2.0-(omega3.*q1)./2.0;omega1.*q2.*(-1.0./2.0)+(omega2.*q1)./2.0+(omega3.*q0)./2.0;v1;v2;v3;t23.*(t5.*thrust.*(t11-t12)+t2.*t3.*thrust.*(t10+t13)-t3.*t4.*thrust.*(t16+t17-1.0));t23.*(t5.*thrust.*(t15+t17-1.0)+t3.*t4.*thrust.*(t11+t12)-t2.*t3.*thrust.*(t9-t14))];
+mt2 = [-t23.*(m_ipa.*9.801450000000001+m_lox.*9.801450000000001+t5.*thrust.*(t9+t14)+t2.*t3.*thrust.*(t15+t16-1.0)+t3.*t4.*thrust.*(t10-t13)+1.187739711e+1)];
 xdot_kin = [mt1;mt2];
 if nargout > 1
     xdot_mass = [0.0;0.0];
@@ -68,12 +68,12 @@ if nargout > 2
     t30 = m_ipa.*t29;
     t31 = m_lox.*t29;
     t33 = t32.^2;
-    t34 = t33.*1.169;
-    t35 = J_d1_1+t19+t21+t30+t31+t34+6.7e+1./1.0e+3;
-    t36 = J_d2_2+t19+t21+t30+t31+t34+6.7e+1./1.0e+3;
-    J_tot = reshape([t35,J_d2_1,J_d3_1,J_d1_2,t36,J_d3_2,J_d1_3,J_d2_3,t25],[3,3]);
+    t34 = t33.*1.2118;
+    t35 = J_d2_2+t19+t21+t30+t31+t34+4.9e+1./5.0e+2;
+    t36 = J_d1_1+t19+t21+t30+t31+t34+9.9e+1./1.0e+3;
+    J_tot = reshape([t36,J_d2_1,J_d3_1,J_d1_2,t35,J_d3_2,J_d1_3,J_d2_3,t25],[3,3]);
 end
 if nargout > 3
-    netTau = [omega1.*(J_d2_1.*omega3-J_d3_1.*omega2)+omega3.*(J_d2_3.*omega3-omega2.*t25)-omega2.*(J_d3_2.*omega2-omega3.*t36)+roll.*t3.*t4+t5.*t27.*thrust;-roll.*t5-omega2.*(J_d1_2.*omega3-J_d3_2.*omega1)-omega3.*(J_d1_3.*omega3-omega1.*t25)+omega1.*(J_d3_1.*omega1-omega3.*t35)+t3.*t4.*t27.*thrust;omega3.*(J_d1_3.*omega2-J_d2_3.*omega1)+omega2.*(J_d1_2.*omega2-omega1.*t36)-omega1.*(J_d2_1.*omega1-omega2.*t35)+roll.*t2.*t3];
+    netTau = [omega1.*(J_d2_1.*omega3-J_d3_1.*omega2)+omega3.*(J_d2_3.*omega3-omega2.*t25)-omega2.*(J_d3_2.*omega2-omega3.*t35)+roll.*t3.*t4+t5.*t27.*thrust;-roll.*t5-omega2.*(J_d1_2.*omega3-J_d3_2.*omega1)-omega3.*(J_d1_3.*omega3-omega1.*t25)+omega1.*(J_d3_1.*omega1-omega3.*t36)+t3.*t4.*t27.*thrust;omega3.*(J_d1_3.*omega2-J_d2_3.*omega1)+omega2.*(J_d1_2.*omega2-omega1.*t35)-omega1.*(J_d2_1.*omega1-omega2.*t36)+roll.*t2.*t3];
 end
 end
