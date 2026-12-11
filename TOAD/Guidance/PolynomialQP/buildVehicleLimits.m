@@ -27,8 +27,8 @@ function Limits = buildVehicleLimits(Constants, Opts)
         end
         defAccel = [2.0; 2.0; 3.0];
     else
-        MaxThrustRate = 30;
-        minThrottle = 0.25;
+        MaxThrustRate = 10;
+        minThrottle = 0.35;
         m_lox0 = 0;
         m_ipa0 = 0;
         defAccel = [2.5; 2.5; 3.5];

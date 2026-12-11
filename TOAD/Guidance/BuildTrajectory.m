@@ -29,23 +29,24 @@ fprintf('=======================================================================
 
 %% Define Mission Waypoints
 dummyWP   = TOADWaypoint([0; 0; 0]);
-Waypoints = repmat(dummyWP, 1, 9);
-Radius = 5;
-Height = 7;
+Waypoints = repmat(dummyWP, 1, 4);
+Radius = 1.5;
+Height = 3.5;
 
-% Waypoints(1) = TOADWaypoint([0; 0; 0], 'Label', 'FLT STRT', 'HoldTime', 0);
-% Waypoints(2) = TOADWaypoint([0; 0; 2], 'Label', 'FLT 1', 'StraightLine', true);
-% Waypoints(3) = TOADWaypoint([Radius; 0; Height], 'Label', 'FLT 2', 'VelBC', [NaN, NaN, 0]);
-% Waypoints(4) = TOADWaypoint([0; Radius; Height], 'Label', 'FLT 3', 'VelBC', [NaN, NaN, 0]);
-% Waypoints(5) = TOADWaypoint([-Radius; 0; Height], 'Label', 'FLT 4', 'VelBC', [NaN, NaN, 0]);
-% Waypoints(6) = TOADWaypoint([0; -Radius; Height], 'Label', 'FLT 5', 'VelBC', [NaN, NaN, 0]);
-% Waypoints(7) = TOADWaypoint([Radius; 0; Height], 'Label', 'FLT 6', 'VelBC', [NaN, NaN, 0]);
-% Waypoints(8) = TOADWaypoint([0; 0; 2], 'Label', 'FLT 7', 'HoldTime', 1.0);
-% Waypoints(9) = TOADWaypoint([0; 0; 0], 'Label', 'FLT END', 'HoldTime', 1.0, 'MaxVel', [3; 3; 1], 'StraightLine', true);
+Waypoints(1) = TOADWaypoint([0; 0; 0], 'Label', 'FLT STRT', 'HoldTime', 0);
+Waypoints(2) = TOADWaypoint([0; 0; 1], 'Label', 'FLT 1', 'StraightLine', true);
+Waypoints(3) = TOADWaypoint([Radius; 0; Height], 'Label', 'FLT 2', 'VelBC', [NaN, NaN, 0]);
+Waypoints(4) = TOADWaypoint([0; Radius; Height], 'Label', 'FLT 3', 'VelBC', [NaN, NaN, 0]);
+Waypoints(5) = TOADWaypoint([-Radius; 0; Height], 'Label', 'FLT 4', 'VelBC', [NaN, NaN, 0]);
+Waypoints(6) = TOADWaypoint([0; -Radius; Height], 'Label', 'FLT 5', 'VelBC', [NaN, NaN, 0]);
+Waypoints(7) = TOADWaypoint([Radius; 0; Height], 'Label', 'FLT 6', 'VelBC', [NaN, NaN, 0]);
+Waypoints(8) = TOADWaypoint([0; 0; 1], 'Label', 'FLT 7', 'HoldTime', 3.0);
+Waypoints(9) = TOADWaypoint([0; 0; 0], 'Label', 'FLT END', 'HoldTime', 1.0, 'MaxVel', [3; 3; 0.4], 'StraightLine', true);
 
-Waypoints(1) = TOADWaypoint([0; 0; 0], 'Label', 'FLT STRT', 'HoldTime', 0, 'MaxVel', [2, 2, 1]);
-Waypoints(2) = TOADWaypoint([0; 0; 1], 'Label', 'FLT 1', 'HoldTime', 5, 'StraightLine', true, 'MaxVel', [2, 2, 1]);
-Waypoints(3) = TOADWaypoint([0; 0; -0.02], 'Label', 'FLT 2', 'HoldTime', 0, 'StraightLine', true, 'MaxVel', [2, 2, 1]);
+% Waypoints(1) = TOADWaypoint([0; 0; 0], 'Label', 'FLT STRT', 'HoldTime', 0, 'MaxVel', [2, 2, 1]);
+% Waypoints(2) = TOADWaypoint([0; 0; 1], 'Label', 'FLT 1', 'HoldTime', 3, 'MaxVel', [2, 1.8, 1]);
+% Waypoints(3) = TOADWaypoint([0; -3; 1], 'Label', 'FLT 2', 'HoldTime', 5, 'MaxVel', [2, 1.8, 1]);
+% Waypoints(4) = TOADWaypoint([0; -3; -0.02], 'Label', 'FLT 3', 'HoldTime', 0, 'StraightLine', true, 'MaxVel', [2, 2, 0.4]);
 
 %% Polynomial Trajectory & Flatness Inversion
 tic;

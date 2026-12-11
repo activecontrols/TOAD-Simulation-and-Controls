@@ -1,6 +1,6 @@
 function [Q_ull, Q_liq, h_ull, h_int] = TankThermalModel_v2(TankNode, mdot_n2_in, dt)
 %% Tank Thermals
-% Uses forced convection w/ diffuser params from CDR. Mixes in nayural
+% Uses forced convection w/ diffuser params from CDR. Mixes in natural
 % convection, heat transfer into constant temp 90K wall in the LOX tank
 % (hella conservative). returns out the thermal energy transfered and the
 % convection coefs.
@@ -17,6 +17,11 @@ function [Q_ull, Q_liq, h_ull, h_int] = TankThermalModel_v2(TankNode, mdot_n2_in
     V_total = TankNode.V;
 
     % Geometry Specifications
+    % Diffuser: 1.81 in^2 area
+    in2_to_m2 = (0.0254)^2;
+    A_diff = 1.81 * in2_to_m2;                % ~1.1677e-3 m^2
+    D_diff = sqrt(4.0 * A_diff / pi);          % ~0.03856 m (1.518 in)
+
     D_tank = TankNode.D;
     A_int = (pi / 4.0) * (D_tank^2);           % Liquid surface interface area [m^2]
 
@@ -60,13 +65,13 @@ function [Q_ull, Q_liq, h_ull, h_int] = TankThermalModel_v2(TankNode, mdot_n2_in
     h_ull = (h_forced^3.0 + h_nat^3.0)^(1.0 / 3.0);
 
     % Heat Transfer into Tank Wall
-    Qdot_wall = h_ull * A_dry * (T_wall - T_ull); 
+    Qdot_wall = h_ull * A_dry * (T_wall - T_ull);
 
     % Liquid-Gas Interface Heat Transfer
     % Gas recirculation sweeps over the interface; scaled by diffuser/tank diameter ratio
     h_int = h_ull * sqrt(D_diff / D_tank);
     dT_int = T_liq - T_ull;
-    Qdot_int = h_int * A_int * dT_int;            
+    Qdot_int = h_int * A_int * dT_int;
 
     % Integrated Energy Terms [J]
     Q_ull = (Qdot_wall + Qdot_int) * dt;

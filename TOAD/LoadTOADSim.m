@@ -40,19 +40,18 @@ u0 = [0; 0; constants6DoF.g * constants6DoF.m_wet; 0];
         max_x_trans([3, 6]) = 0.4;
         constants6DoF.OmegaThr = 0.55;
 
-        max_x_rot = [0.12, 0.12, 0.12, 0.22, 0.22, 0.21];
+        max_x_rot = [0.15, 0.15, 0.12, 0.30, 0.30, 0.21];
         constants6DoF.R_rot = diag([35, 35, 1/4^2]);
         constants6DoF.OmegaAtt = 1.25;
     else
-        % Outer Loop (ASTRAv2)
-        max_x_trans = [0.95, 0.95, 0.38, 1.00, 1.00, 0.44];
-        max_a_trans = 1.5;
-        constants6DoF.OmegaThr = 0.55;
+       % Outer Loop (ASTRAv2)
+        max_x_trans = [1.0, 1.0, 0.45, 2.0, 2.0, 1.0];
+        constants6DoF.OmegaThr = 0.65;
         
         % Inner Loop (ASTRAv2)
-        max_x_rot = [0.19, 0.19, 0.20, 0.78, 0.78, 0.65];
-        constants6DoF.R_rot = diag([68, 68, 105]);
-        constants6DoF.OmegaAtt = 1.25;
+        max_x_rot = [0.16, 0.16, 0.10, 1.2, 1.2, 0.30];
+        constants6DoF.R_rot = diag([35, 35, 10]);
+        constants6DoF.OmegaAtt = 1.6;
     end
     constants6DoF.Q_trans = diag(1 ./ max_x_trans.^2);
     max_a_trans = 1.5; 
@@ -84,6 +83,9 @@ u0 = [0; 0; constants6DoF.g * constants6DoF.m_wet; 0];
 %% Trajectory Params
     % Pick a trajectory filename (e.g. "TOAD_Backflip_v001",
     % "ASTRA_Circle_v001")
+    % Change this in CPP MEKF
+    % Matrix6_6 R_gps = Matrix6_6::Zero();
+    % R_gps.diagonal() << 0.10f, 0.10f, 0.20f, 0.06f, 0.06f, 0.35f;
     filename = "ASTRA_FLT_HOVER_v001";
     
     % Resolve trajectory CSV file path

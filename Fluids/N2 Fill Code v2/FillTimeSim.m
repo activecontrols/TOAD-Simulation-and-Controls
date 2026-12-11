@@ -50,7 +50,7 @@ i = 1;
 Time(i) = 0;
 dt_hist(1) = dT;
 mdot_hist(1) = 0;
-COPV_T_hist(1) = COPV_Temps(1);
+COPV_T_hist(1) = COPV.T(i);
 ValveOpenCount = 0;
 LastFillMode = 0;
 while ~isFilled
@@ -136,11 +136,11 @@ while ~isFilled
     Time(i) = Time(i - 1) + dT;
     dt_hist(i) = dT;
     mdot_hist(i) = mdot;
-    COPV_T_hist(i) = COPV_Temps(1);
+    COPV_T_hist(i) = COPV.T(i);
 
     if mod(i, 100) == 0
-        % fprintf('Time: %.1f min:    Fill Pct: %.2f%%    dt: %.3f s\n', ...
-        %    Time(i) / 60, COPV.P(i) / Reg.SetPress * 100, dT);
+        fprintf('Time: %.1f min:    Fill Pct: %.2f%%    dt: %.3f s\n', ...
+           Time(i) / 60, COPV.P(i) / Reg.SetPress * 100, dT);
     end
 end
 
