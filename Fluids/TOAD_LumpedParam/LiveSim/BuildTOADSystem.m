@@ -148,10 +148,10 @@ function [System, InitialState] = BuildTOADSystem()
         'gamma', props_gas_init.gamma, 'Fixed', false, ...
         'm_liq', 0.0, 'm_gas', m_lox_qd0);
 
-    %% Vehicle Pressurization & Distribution Nodes
-    % Node 9: TK_N2 (4x 9 L Vehicle COPVs = 36 L, 4500 psi)
+    %% Vehicle Pressurization & Distribution Nodes (Unfilled, Unpressurized Safe State)
+    % Node 9: TK_N2 (4x 9 L Vehicle COPVs = 36 L, starts unpressurized at P_atm)
     V_copv  = 0.036;
-    P_copv0 = 4500.0 * psi2Pa;
+    P_copv0 = P_atm;
     T_copv0 = 297.15;
     props_copv = FluidProperties('Nitrogen', 'From_P_T', P_copv0, T_copv0);
     m_copv0 = props_copv.rho * V_copv;
@@ -164,9 +164,9 @@ function [System, InitialState] = BuildTOADSystem()
         'P', P_copv0, 'T', T_copv0, 'h', props_copv.h, ...
         'gamma', props_copv.gamma, 'Fixed', false);
 
-    % Node 10: Inter_N2_Reg (Dome Regulator Output between RG-N2-03 and BV-N2-02; 3.0 L for dt=0.010 stability)
+    % Node 10: Inter_N2_Reg (Dome Regulator Output between RG-N2-03 and BV-N2-02; starts at P_atm)
     V_inr  = 3.0e-3;
-    P_inr0 = 550.0 * psi2Pa;
+    P_inr0 = P_atm;
     T_inr0 = 293.15;
     props_inr = FluidProperties('Nitrogen', 'From_P_T', P_inr0, T_inr0);
     m_inr0 = props_inr.rho * V_inr;
@@ -195,21 +195,22 @@ function [System, InitialState] = BuildTOADSystem()
         'gamma', props_pm.gamma, 'Fixed', false);
 
     %% Propellant Tank Nodes (Two-Zone Stratified)
-    % Node 12: TK_O2_01 (LOX Tank)
-    V_ull_ox = TankVolOX * TargetUllage;
-    V_liq_ox = TankVolOX * (1.0 - TargetUllage);
-    props_ox_ull = FluidProperties('Nitrogen', 'From_P_T', StartP_Pa, T_lox0);
+    % Node 12: TK_O2_01 (LOX Tank — starts unfilled & unpressurized at P_atm)
+    V_liq_ox = 0.0;
+    V_ull_ox = TankVolOX;
+    T_ox_ull0 = 293.15;
+    props_ox_ull = FluidProperties('Nitrogen', 'From_P_T', StartP_Pa, T_ox_ull0);
     m_ull_ox0    = props_ox_ull.rho * V_ull_ox;
     U_ull_ox0    = props_ox_ull.u * m_ull_ox0;
 
-    m_liq_ox0    = props_ox_liq.rho * V_liq_ox;
-    U_liq_ox0    = props_ox_liq.u * m_liq_ox0;
+    m_liq_ox0    = 0.0;
+    U_liq_ox0    = 0.0;
 
     State.Nodes.TK_O2_01 = struct(...
         'ID', 12, 'Name', 'TK_O2_01', 'Type', 'TwoZoneTank', 'Fluid', 'Oxygen', ...
         'V', TankVolOX, 'D', TankDia, 'P', StartP_Pa, 'Fixed', false, ...
         'Ullage', struct('m', m_ull_ox0, 'U', U_ull_ox0, 'V', V_ull_ox, ...
-                         'P', StartP_Pa, 'T', T_lox0, 'rho', props_ox_ull.rho, ...
+                         'P', StartP_Pa, 'T', T_ox_ull0, 'rho', props_ox_ull.rho, ...
                          'u', props_ox_ull.u, 'h', props_ox_ull.h, 'gamma', 1.4), ...
         'Liquid', struct('m', m_liq_ox0, 'U', U_liq_ox0, 'V', V_liq_ox, ...
                          'P', StartP_Pa, 'T', T_lox0, 'rho', props_ox_liq.rho, ...
@@ -404,25 +405,25 @@ function [System, InitialState] = BuildTOADSystem()
         'Up', 'Purge_Manifold', 'Down', 'Atmosphere', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
         'MaxCv', 0.20, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.02, 'IsOneWay', true);
 
-    % 23. BV-N2-01: COPV High-Pressure Vent
+    % 23. BV-N2-01: COPV High-Pressure Vent (NO safe default: OPEN)
     Links.BV_N2_01 = struct('ID', 23, 'Name', 'BV_N2_01', 'Type', 'Solenoid', ...
         'Up', 'TK_N2', 'Down', 'Atmosphere', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
-        'MaxCv', 0.50, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.05, 'IsOneWay', true);
+        'MaxCv', 0.50, 'Cv', 0.50, 'State', 1.0, 'Tau', 0.05, 'IsOneWay', true);
 
-    % 24. BV-O2-01: LOX Tank Ullage Vent
+    % 24. BV-O2-01: LOX Tank Ullage Vent (NO safe default: OPEN)
     Links.BV_O2_01 = struct('ID', 24, 'Name', 'BV_O2_01', 'Type', 'Solenoid', ...
         'Up', 'TK_O2_01', 'Down', 'Atmosphere', 'UpPort', 'Ullage', 'DownPort', 'Bulk', ...
-        'MaxCv', 1.00, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.05, 'IsOneWay', true);
+        'MaxCv', 1.00, 'Cv', 1.00, 'State', 1.0, 'Tau', 0.05, 'IsOneWay', true);
 
     % 25. BV-O2-02: Vehicle LOX Fill/Drain Ball Valve (LOX_QD_Port <-> TK_O2_01 Liquid)
     Links.BV_O2_02 = struct('ID', 25, 'Name', 'BV_O2_02', 'Type', 'Ball', ...
         'Up', 'LOX_QD_Port', 'Down', 'TK_O2_01', 'UpPort', 'Bulk', 'DownPort', 'Liquid', ...
         'MaxCv', 2.00, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.05, 'IsOneWay', false);
 
-    % 26. BV-FU-01: Fuel Tank Ullage Vent
+    % 26. BV-FU-01: Fuel Tank Ullage Vent (NO safe default: OPEN)
     Links.BV_FU_01 = struct('ID', 26, 'Name', 'BV_FU_01', 'Type', 'Solenoid', ...
         'Up', 'TK_FU_01', 'Down', 'Atmosphere', 'UpPort', 'Ullage', 'DownPort', 'Bulk', ...
-        'MaxCv', 1.00, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.05, 'IsOneWay', true);
+        'MaxCv', 1.00, 'Cv', 1.00, 'State', 1.0, 'Tau', 0.05, 'IsOneWay', true);
 
     % 27. BV-FU-02: Fuel Tank Liquid Drain (Manual Valve)
     Links.BV_FU_02 = struct('ID', 27, 'Name', 'BV_FU_02', 'Type', 'Solenoid', ...
@@ -477,19 +478,24 @@ function [System, InitialState] = BuildTOADSystem()
         'Up', 'GSE_LOX_FillLine', 'Down', 'Atmosphere', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
         'MaxCv', 1.5, 'Cv', 1.5, 'State', 1.0, 'Tau', 0.05, 'IsOneWay', true);
 
-    % 37. QD_O2_01: LOX Quick Disconnect (GSE_LOX_FillLine <-> LOX_QD_Port; 1=Connected)
+    % 37. QD_O2_01: LOX Quick Disconnect GSE Seal (GSE_LOX_FillLine <-> LOX_QD_Port; 1=Connected)
     Links.QD_O2_01 = struct('ID', 37, 'Name', 'QD_O2_01', 'Type', 'Ball', ...
         'Up', 'GSE_LOX_FillLine', 'Down', 'LOX_QD_Port', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
         'MaxCv', 3.0, 'Cv', 3.0, 'State', 1.0, 'Tau', 0.02, 'IsOneWay', false);
 
+    % 38. LOX_QD_Vent: Vehicle-Side Open QD Drain Port (LOX_QD_Port -> Atmosphere; 1 when QD disconnected)
+    Links.LOX_QD_Vent = struct('ID', 38, 'Name', 'LOX_QD_Vent', 'Type', 'Ball', ...
+        'Up', 'LOX_QD_Port', 'Down', 'Atmosphere', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
+        'MaxCv', 2.0, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.02, 'IsOneWay', true);
+
     %% Thermal Links (Ambient Tank/COPV Only; Regen_Cooling Replaced by Hydraulic Regen_Line)
-    % 38. COPV Ambient Convection (COPV Gas/Wall -> Atmosphere)
-    Links.COPV_Ambient = struct('ID', 38, 'Name', 'COPV_Ambient', 'Type', 'Thermal', ...
+    % 39. COPV Ambient Convection (COPV Gas/Wall -> Atmosphere)
+    Links.COPV_Ambient = struct('ID', 39, 'Name', 'COPV_Ambient', 'Type', 'Thermal', ...
         'Up', 'TK_N2', 'Down', 'Atmosphere', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
         'G', 15.0, 'Cv', 0.0, 'State', 1.0, 'IsOneWay', false);
 
-    % 39. LOX Tank Inleak (Atmosphere -> LOX Tank Liquid)
-    Links.LOX_Tank_Inleak = struct('ID', 39, 'Name', 'LOX_Tank_Inleak', 'Type', 'Thermal', ...
+    % 40. LOX Tank Inleak (Atmosphere -> LOX Tank Liquid)
+    Links.LOX_Tank_Inleak = struct('ID', 40, 'Name', 'LOX_Tank_Inleak', 'Type', 'Thermal', ...
         'Up', 'Atmosphere', 'Down', 'TK_O2_01', 'UpPort', 'Bulk', 'DownPort', 'Liquid', ...
         'G', 5.0, 'Cv', 0.0, 'State', 1.0, 'IsOneWay', false);
 

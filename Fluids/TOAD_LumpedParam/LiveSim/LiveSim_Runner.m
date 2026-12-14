@@ -369,10 +369,12 @@ function LinkStates = applyValveMask(LinkStates, mask, oxThrt, fuThrt, System, e
     end
 
     % Bit 20: GSE_SV_N2_01 (Pneumatic Piston QD Release; 1 = piston fired -> BOTH QDs disconnected)
+    % QDs only seal on the GSE side: when disconnected, vehicle LOX_QD_Port opens to Atmosphere via LOX_QD_Vent.
     pistonFired = bitand(mask, bitshift(uint32(1), 20)) > 0;
     qdConnected = double(~pistonFired);
-    LinkStates.QD_N2_01 = qdConnected;
-    LinkStates.QD_O2_01 = qdConnected;
+    LinkStates.QD_N2_01    = qdConnected;
+    LinkStates.QD_O2_01    = qdConnected;
+    LinkStates.LOX_QD_Vent = double(pistonFired);
 
     oxVal = double(oxThrt);
     if ~isfinite(oxVal), oxVal = 0.0; end
