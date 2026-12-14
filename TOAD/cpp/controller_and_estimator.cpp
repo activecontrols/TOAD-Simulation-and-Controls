@@ -31,7 +31,7 @@ void init_controller_and_estimator_constants() {
   constantsASTRA.rTB = 0.26f;
   constantsASTRA.MaxThrust = 16.0f;
   constantsASTRA.J << 0.099f, 0.098f, 0.02f;
-  constantsASTRA.K_I = Matrix3_3::Zero(); // Dropped I_trans (LESO_Position handles steady-state trim)
+  constantsASTRA.K_I = Matrix3_3::Zero();
   constantsASTRA.Q = Q_gen();
 
   // Gain Matrices (TODO: Check values)

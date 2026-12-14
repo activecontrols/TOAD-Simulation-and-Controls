@@ -8,8 +8,7 @@ Vector3 LESO_Attitude(bool GND, const Vector15 &X_est, const Vector4 &U_cmd, con
   // the following vars are persistent: xhat
   if (dT <= 0.0f || GND == 1) {
     xhat.setZero();
-    // Optional flight warm-start (Dec 8 converged avg: [-1.36, -1.56, 0.0] rad/s^2, ~[-2.21, -2.52] deg trim):
-    // Uncomment on firmware port to eliminate ~3 s liftoff rotational trim transient:
+    // Rotational LESO warm-start. Commented out in SLX.
     // xhat.segment<3>(3) << -1.36f, -1.56f, 0.0f;
     return Vector3::Zero();
   }

@@ -30,7 +30,7 @@ Vector4 ASTRAv2_Controller(bool GND, const Vector15 &X_est, const Vector15 &X_tr
   Vector3 pos_err = X_est.segment<3>(4) - X_trg.segment<3>(4);
   Vector3 vel_err = X_est.segment<3>(7) - X_trg.segment<3>(7);
 
-  // Translational integrator dropped (LESO_Position handles steady-state trim)
+  // Translational integrator dropped
   I_trans.setZero();
 
   Vector6 trans_err;

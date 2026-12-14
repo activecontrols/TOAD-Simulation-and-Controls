@@ -11,8 +11,8 @@ Matrix15_15 FlightStateTransitionMat(Vector3 accel, Vector3 gyro, Matrix3_3 R_b2
 }
 
 Vector19 FlightEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector15 z, float dT, Matrix15_15 &P, bool new_mag_packet, bool new_gps_packet) {
-  // M-EKF Implementation (Decoupled Yaw-Only Mag, mag_bias held 0)
-  // Remove bias from IMU (mag_bias held 0 to prevent EDF EMI lock-in)
+  // M-EKF Implementation (Yaw-Only Mag)
+  // Remove bias from IMU (mag_bias held 0 - didn't remove the states for now this is a quick patch fix)
   z.segment<3>(0) = z.segment<3>(0) - x_est.segment<3>(13);
   z.segment<3>(3) = z.segment<3>(3) - x_est.segment<3>(10);
   float S = fmaxf(z.segment<3>(6).norm(), 1e-4f);
@@ -44,7 +44,7 @@ Vector19 FlightEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
   // State Transition Matrix
   Matrix15_15 F = FlightStateTransitionMat(z.segment<3>(0), z.segment<3>(3), R_b2i);
 
-  // Propagate rest of state using IMU (hold mag_bias at 0)
+  // Propagate rest of state using IMU
   x_est.segment<3>(7) = x_est.segment<3>(7) + (R_b2i * z.segment<3>(0) - (Vector3() << 0.0f, 0.0f, constantsASTRA.g).finished()) * dT;
   x_est.segment<3>(4) = x_est.segment<3>(4) + x_est.segment<3>(7) * dT;
   x_est.segment<3>(16).setZero();
@@ -62,7 +62,7 @@ Vector19 FlightEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
   Matrix15_15 p_new = (P + P.transpose()) / 2.0f;
   P = p_new;
 
-  // Decoupled Yaw-Only Magnetometer Update (immune to EDF tilt/inclination EMI)
+  // IMU Update
   if (new_mag_packet) {
     Vector3 m_I_meas = R_b2i * z.segment<3>(6);
     float m_horiz = fmaxf(constantsASTRA.mag.head<2>().norm(), 1e-4f);
@@ -102,7 +102,7 @@ Vector19 FlightEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
     H.block<3, 3>(3, 6) = Matrix3_3::Identity();
     H.block<3, 3>(3, 9) = R_b2i * zetaCross(rGPS);
 
-    // Measurement Covariance Matrix (Dec 8 Golden Config)
+    // Measurement Covariance Matrix
     Matrix6_6 R_gps = Matrix6_6::Zero();
     R_gps.diagonal() << 0.05f, 0.05f, 0.20f, 0.05f, 0.05f, 0.35f;
 
@@ -124,7 +124,7 @@ Vector19 FlightEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
     dx = dx + inn;
   }
 
-  // Update full-state estimates (12 active states; mag_bias remains 0)
+  // Update full-state estimates
   Vector4 dq = (Vector4() << 1.0f, dx.segment<3>(0) / 2.0f).finished();
   dq.normalize();
 
