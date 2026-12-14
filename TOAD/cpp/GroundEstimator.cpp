@@ -82,7 +82,7 @@ Vector19 GroundEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
 
     // A priori covariance and Kalman gain
     Matrix15_4 L = P * H.transpose() * (H * P * H.transpose() + R).inverse();
-    L.block<3, 4>(12, 0) = Matrix3_4::Zero();
+    L.block<2, 4>(12, 0).setZero(); 
 
     // Predicted measurements
     Vector4 residual = (Vector4() << (z.segment<3>(0) - g_B), y_psi).finished();
@@ -111,7 +111,7 @@ Vector19 GroundEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
 
     // A priori covariance and Kalman gain
     Matrix15_6 L = P * H.transpose() * (H * P * H.transpose() + R).inverse();
-    L.block<3, 6>(12, 0) = Matrix3_6::Zero();
+    L.block<2, 6>(12, 0).setZero(); 
 
     // Predicted measurements
     Vector6 z_hat = (Vector6() << x_est.segment<3>(4), x_est.segment<3>(7)).finished();

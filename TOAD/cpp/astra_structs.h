@@ -1,7 +1,13 @@
 #pragma once
 // TODO - invert this dependency, put size constants here
 #include "ASTRA_Trajectory_Data.h"
+// Compatibility with MEX, Windows MSVC (MATLAB mex) does not support GCC's
+// __attribute__((__packed__)). On Teensy/GCC, _MSC_VER is undefined so packing stays identical to flight firmware.
+#if defined(_MSC_VER)
+#define __packed
+#else
 #define __packed __attribute__((__packed__)) // patch this in on all platforms
+#endif
 
 // this file contains shared structs for use across the embedded code and UI
 
