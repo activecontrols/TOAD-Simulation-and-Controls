@@ -1,6 +1,8 @@
 #pragma once
-#ifdef _MSC_VER
-#define __packed            // MSVC (MATLAB MEX): packing is irrelevant here
+// TODO - invert this dependency, put size constants here
+#include "ASTRA_Trajectory_Data.h"
+#if defined(_MSC_VER)
+#define __packed
 #else
 #define __packed __attribute__((__packed__)) // patch this in on all platforms
 #endif
@@ -38,19 +40,6 @@ struct __packed MAG_State {
 struct __packed GPS_State {
   GPS_Point pos;
   GPS_Velocity vel;
-
-  float posCovNN; // m^2
-  float posCovNE; // m^2
-  float posCovND; // m^2
-  float posCovEE; // m^2
-  float posCovED; // m^2
-  float posCovDD; // m^2
-  float velCovNN; // m^2/s^2
-  float velCovNE; // m^2/s^2
-  float velCovND; // m^2/s^2
-  float velCovEE; // m^2/s^2
-  float velCovED; // m^2/s^2
-  float velCovDD; // m^2/s^2
 };
 
 struct Controller_Input {
@@ -64,9 +53,9 @@ struct Controller_Input {
   MAG_State mag;
   GPS_State gps;
 
-  float target_pos_north;
-  float target_pos_west;
-  float target_pos_up;
+  // Trajectory Inputs
+  float X_trg[Trajectory::TRAJ_NUM_STATES];
+  float U_ff[Trajectory::TRAJ_NUM_INPUTS];
 };
 
 struct Controller_X_Est {
@@ -93,12 +82,11 @@ struct Controller_X_Est {
 
 struct Controller_Internals {
   Controller_X_Est x_est;
-  float filter_out[9];
-  float VelTarget[3];
+  float dnf_out[9];
+  float I_trans[3];
   float AccelTarget[3];
   float TargetAtt[4];
-  float VelErrorI[3];
-  float AttErrorI[3];
+  float disturbance[6];
 };
 
 struct Controller_Output {
@@ -106,12 +94,6 @@ struct Controller_Output {
   float roll_rad_sec_squared;
   float gimbal_pitch_deg;
   float gimbal_yaw_deg;
-  float dist_accel_x;
-  float dist_accel_y;
-  float dist_accel_z;
-  float dist_rate_x;
-  float dist_rate_y;
-  float dist_rate_z;
 };
 
 // telemetry packet sent by vehicle to the UI

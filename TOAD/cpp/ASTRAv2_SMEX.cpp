@@ -134,26 +134,28 @@ static void mdlOutputs(SimStruct *S, int_T tid) {
     ci.gps.vel.west  = y_meas[13];
     ci.gps.vel.up    = y_meas[14];
 
-    // Isotropic GPS covariances
-    ci.gps.posCovNN = 1.0f; ci.gps.posCovNE = 0.0f; ci.gps.posCovND = 0.0f;
-    ci.gps.posCovEE = 1.0f; ci.gps.posCovED = 0.0f; ci.gps.posCovDD = 1.0f;
-    ci.gps.velCovNN = 1.0f; ci.gps.velCovNE = 0.0f; ci.gps.velCovND = 0.0f;
-    ci.gps.velCovEE = 1.0f; ci.gps.velCovED = 0.0f; ci.gps.velCovDD = 1.0f;
+    // Trajectory targets & feedforward (embedded in Controller_Input on Dec 8 firmware)
+    for (int i = 0; i < Trajectory::TRAJ_NUM_STATES; ++i) {
+        ci.X_trg[i] = x_trg[i];
+    }
+    for (int i = 0; i < Trajectory::TRAJ_NUM_INPUTS; ++i) {
+        ci.U_ff[i] = u_ff[i];
+    }
 
-    // Zero-copy wrapping of input vectors into Eigen matrices
-    Eigen::Map<const Vector15> X_trg_vec(x_trg);
-    Eigen::Map<const Vector4>  U_ff_vec(u_ff);
-
-    // Step the C++ flight controller and estimator
+    // Step the C++ flight controller and estimator (500 Hz / 0.002 s loop)
     const float dt = 0.002f;
     Controller_Internals cs{};
-    Controller_Output co = ControllerAndEstimator::get_controller_output(ci, X_trg_vec, U_ff_vec, dt, dt, &cs);
+    Controller_Output co = ControllerAndEstimator::get_controller_output(ci, dt, dt, &cs);
 
     // Assign commands to Output Port 0
     u_cmd[0] = co.gimbal_yaw_deg;
     u_cmd[1] = co.gimbal_pitch_deg;
     u_cmd[2] = co.thrust_N;
-    u_cmd[3] = co.roll_rad_sec_squared;
+    // SIL unit adapter: FlightDynamicsGen.m expects roll input in torque (N*m),
+    // whereas astra-software K_rot row 3 outputs rad/s^2 (May 2 roll row mapped via
+    // get_prop_perc() on the vehicle). We intentionally accept this unit mismatch
+    // here (multiplying by J_zz = 0.02 kg*m^2) so firmware files stay 1:1 with flight.
+    u_cmd[3] = co.roll_rad_sec_squared * 0.02f;
 
     // Assign 15-state Augmented Controls State to Output Port 1
     x_est[0] = cs.x_est.q_vec_w;
@@ -166,9 +168,9 @@ static void mdlOutputs(SimStruct *S, int_T tid) {
     x_est[7] = cs.x_est.est_vel_north;
     x_est[8] = cs.x_est.est_vel_west;
     x_est[9] = cs.x_est.est_vel_up;
-    x_est[10] = cs.filter_out[3] - cs.x_est.gyro_bias_yaw;
-    x_est[11] = cs.filter_out[4] - cs.x_est.gyro_bias_pitch;
-    x_est[12] = cs.filter_out[5] - cs.x_est.gyro_bias_roll;
+    x_est[10] = cs.dnf_out[3] - cs.x_est.gyro_bias_yaw;
+    x_est[11] = cs.dnf_out[4] - cs.x_est.gyro_bias_pitch;
+    x_est[12] = cs.dnf_out[5] - cs.x_est.gyro_bias_roll;
     x_est[13] = 0.0f;
     x_est[14] = 0.0f;
 
@@ -194,12 +196,9 @@ static void mdlOutputs(SimStruct *S, int_T tid) {
     x_est_full[18] = cs.x_est.mag_bias_z;
 
     // Assign disturbance estimates
-    DistLESO[0] = co.dist_accel_x;
-    DistLESO[1] = co.dist_accel_y;
-    DistLESO[2] = co.dist_accel_z;
-    DistLESO[3] = co.dist_rate_x;
-    DistLESO[4] = co.dist_rate_y;
-    DistLESO[5] = co.dist_rate_z;
+    for (int i = 0; i < 6; ++i) {
+        DistLESO[i] = cs.disturbance[i];
+    }
 }
 
 static void mdlTerminate(SimStruct *S) {

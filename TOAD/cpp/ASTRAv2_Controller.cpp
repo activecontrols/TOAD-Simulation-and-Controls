@@ -1,11 +1,10 @@
 #include "controller_and_estimator.h"
 #include "matlab_funcs.h"
-#include <cmath>
 
 // LESO Augmented Time Varying LQR formulation
 // New controlzzz
 
-static Vector3 I_trans = Vector3::Zero();
+Vector3 I_trans = Vector3::Zero();
 
 void ASTRAv2_Controller_reset() {
   I_trans.setZero();
@@ -31,14 +30,12 @@ Vector4 ASTRAv2_Controller(bool GND, const Vector15 &X_est, const Vector15 &X_tr
   Vector3 pos_err = X_est.segment<3>(4) - X_trg.segment<3>(4);
   Vector3 vel_err = X_est.segment<3>(7) - X_trg.segment<3>(7);
 
-  // Leaked integration for the translational integral trim
-  I_trans = I_trans * 0.999f + pos_err * dT;
-  Vector3 MaxInt = (Vector3() << 0.5f, 0.5f, 0.5f).finished();
-  I_trans = I_trans.cwiseMin(MaxInt).cwiseMax(-MaxInt);
+  // Translational integrator dropped (LESO_Position handles steady-state trim)
+  I_trans.setZero();
 
   Vector6 trans_err;
   trans_err << pos_err, vel_err;
-  Vector3 Delta_A = -constantsASTRA.K_trans * trans_err - constantsASTRA.K_I * I_trans;
+  Vector3 Delta_A = -constantsASTRA.K_trans * trans_err;
 
   // Acceleration saturation limit
   Vector3 MaxAccelCorr = (Vector3() << 2.5f, 2.5f, 4.0f).finished();
@@ -68,7 +65,7 @@ Vector4 ASTRAv2_Controller(bool GND, const Vector15 &X_est, const Vector15 &X_tr
   float z_curr = X_est[6];
   float vz_curr = X_est[9];
   float MaxConeAng = 25.0f * M_PI / 180.0f;
-  
+
   // Project the required force direction into the allowable cone relative
   // to nominal thrust axis
   float norm_f = f_req.norm();
@@ -157,9 +154,9 @@ Vector4 ASTRAv2_Controller(bool GND, const Vector15 &X_est, const Vector15 &X_tr
   Vector3 att_vec = AttError.segment<3>(1);
   float n = att_vec.norm();
   Vector3 Axis = Vector3::Zero();
-    if (n > 1e-6f) {
-     Axis = att_vec / n;
-    }
+  if (n > 1e-6f) {
+    Axis = att_vec / n;
+  }
   Vector3 ThetaErr = 2.0f * atan2f(att_vec.norm(), AttError(0)) * Axis;
 
   Vector6 X_err_rot;
@@ -189,6 +186,18 @@ Vector4 ASTRAv2_Controller(bool GND, const Vector15 &X_est, const Vector15 &X_tr
   U_cmd(1) = fminf(fmaxf(Final_Channels(1), -gimbalMax), gimbalMax); // Yaw (rad)
   U_cmd(2) = fminf(fmaxf(U_cmd(2), 0.2f * thrustMax), thrustMax);    // Thrust (N)
   U_cmd(3) = fminf(fmaxf(Final_Channels(2), -4.0f), 4.0f);           // Roll (rad/s^2)
+
+  for (int i = 0; i < 3; ++i) {
+    cs->AccelTarget[i] = a_cmd(i);
+  }
+
+  for (int i = 0; i < 4; ++i) {
+    cs->TargetAtt[i] = Q_cmd(i);
+  }
+
+  for (int i = 0; i < 3; ++i) {
+    cs->I_trans[i] = I_trans(i);
+  }
 
   return U_cmd;
 }

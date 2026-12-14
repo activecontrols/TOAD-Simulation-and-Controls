@@ -1,6 +1,4 @@
 #include "matlab_funcs.h"
-#include "simstruc.h"
-#include <math.h>
 
 Matrix15_15 GroundStateTransitionMat(Vector3 accel, Vector3 gyro, Matrix3_3 R_b2i) {
   // Error state: [dtheta(0:2), dr(3:5), dv(6:8), dbg(9:11), dba(12:14)]
@@ -9,12 +7,11 @@ Matrix15_15 GroundStateTransitionMat(Vector3 accel, Vector3 gyro, Matrix3_3 R_b2
   F.block<3, 3>(0, 9) = -Matrix3_3::Identity();
   F.block<3, 3>(3, 6) = Matrix3_3::Identity();
   F.block<3, 3>(6, 0) = -R_b2i * zetaCross(accel);
-  F.block<3, 3>(6, 12) = -R_b2i;
+  // F.block<3, 3>(6, 12) = -R_b2i;
   return F;
 }
 
-Vector19 GroundEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector15 z, float dT, Matrix15_15 &P, bool new_mag_packet, bool new_gps_packet, Matrix3_3 gps_vel_covar,
-                         Matrix3_3 gps_pos_covar) {
+Vector19 GroundEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector15 z, float dT, Matrix15_15 &P, bool new_mag_packet, bool new_gps_packet) {
   // M-EKF Implementation
   // Remove bias from IMU (mag bias is held 0 on stationary pad)
   z.segment<3>(0) = z.segment<3>(0) - x_est.segment<3>(13);
@@ -29,7 +26,8 @@ Vector19 GroundEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
   if ((eulerAngles.norm() < 0.00001f) || dT == 0.0f) {
     q = x_est.segment<4>(0);
   } else {
-    x_est.segment<4>(0) = (HamiltonianProd(q) * (Vector4() << cosf(eulerAngles.norm() * dT / 2.0f), eulerAngles.segment<3>(0) / (eulerAngles.norm()) * sinf(eulerAngles.norm() * dT / 2.0f)).finished());
+    x_est.segment<4>(0) =
+        (HamiltonianProd(q) * (Vector4() << cosf(eulerAngles.norm() * dT / 2.0f), eulerAngles.segment<3>(0) / (eulerAngles.norm()) * sinf(eulerAngles.norm() * dT / 2.0f)).finished());
     q = x_est.segment<4>(0);
   }
 
@@ -66,8 +64,7 @@ Vector19 GroundEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
     Vector3 g_B = R_b2i.transpose() * (Vector3() << 0.0f, 0.0f, constantsASTRA.g).finished();
     Vector3 m_I_meas = R_b2i * z.segment<3>(6);
     float m_horiz = fmaxf(constantsASTRA.mag.head<2>().norm(), 1e-4f);
-    float y_psi = atan2f(m_I_meas(0) * constantsASTRA.mag(1) - m_I_meas(1) * constantsASTRA.mag(0),
-                         m_I_meas(0) * constantsASTRA.mag(0) + m_I_meas(1) * constantsASTRA.mag(1));
+    float y_psi = atan2f(m_I_meas(0) * constantsASTRA.mag(1) - m_I_meas(1) * constantsASTRA.mag(0), m_I_meas(0) * constantsASTRA.mag(0) + m_I_meas(1) * constantsASTRA.mag(1));
 
     // Measurement matrix
     Matrix4_15 H = Matrix4_15::Zero();
@@ -85,6 +82,7 @@ Vector19 GroundEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
 
     // A priori covariance and Kalman gain
     Matrix15_4 L = P * H.transpose() * (H * P * H.transpose() + R).inverse();
+    L.block<3, 4>(12, 0) = Matrix3_4::Zero();
 
     // Predicted measurements
     Vector4 residual = (Vector4() << (z.segment<3>(0) - g_B), y_psi).finished();
@@ -113,6 +111,7 @@ Vector19 GroundEstimator(Vector19 x_est, constantsASTRA_t constantsASTRA, Vector
 
     // A priori covariance and Kalman gain
     Matrix15_6 L = P * H.transpose() * (H * P * H.transpose() + R).inverse();
+    L.block<3, 6>(12, 0) = Matrix3_6::Zero();
 
     // Predicted measurements
     Vector6 z_hat = (Vector6() << x_est.segment<3>(4), x_est.segment<3>(7)).finished();

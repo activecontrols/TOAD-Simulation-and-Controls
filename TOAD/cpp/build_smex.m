@@ -28,7 +28,20 @@ end
 assert(~isempty(cppDir), 'Could not locate cpp/ASTRAv2_SMEX.cpp from %s.', thisDir);
 
 extrasDir = fullfile(cppDir, 'Extras');
-abortDir  = fullfile(cppDir, 'AbortCode');
+if ~isfolder(extrasDir)
+    % Fall back to TOAD/cpp/Extras when building from sandbox/experiments or sandbox/deployed
+    cand = cppDir;
+    for depth = 0:4
+        altExtras = fullfile(cand, 'cpp', 'Extras');
+        if isfolder(altExtras)
+            extrasDir = altExtras;
+            break;
+        end
+        parent = fileparts(cand);
+        if strcmp(parent, cand), break; end
+        cand = parent;
+    end
+end
 
 eigenDir = fullfile(extrasDir, 'eigen-3.4.0');
 if ~isfile(fullfile(eigenDir, 'Eigen', 'Dense'))
@@ -37,7 +50,6 @@ end
 
 assert(isfile(fullfile(extrasDir, 'ArduinoEigenDense.h')), 'Extras/ArduinoEigenDense.h not found.');
 assert(isfile(fullfile(eigenDir, 'Eigen', 'Dense')), 'Eigen/Dense not found under %s.', eigenDir);
-assert(isfolder(abortDir), 'AbortCode folder not found under %s.', cppDir);
 
 objDir = fullfile(cppDir, 'build_objs');
 if ~isfolder(objDir)
@@ -63,24 +75,13 @@ sources = {
     'DigitalNF.cpp'
     'Q_gen.cpp'
     'GroundEstimator.cpp'
-    'FlightEstimator2.cpp'
+    'FlightEstimator.cpp'
     'LESO_Position.cpp'
     'LESO_Attitude.cpp'
     'ASTRAv2_Controller.cpp'
     'controller_and_estimator.cpp'
     'ASTRAv2_SMEX.cpp'
-    'AbortCode/allocateControls.cpp'
-    'AbortCode/computeAbort.cpp'
-    'AbortCode/flatnessInvert.cpp'
 };
-
-abortCpp = dir(fullfile(abortDir, '*.cpp'));
-assert(~isempty(abortCpp), 'No .cpp files found in %s.', abortDir);
-abortSources = cell(numel(abortCpp), 1);
-for k = 1:numel(abortCpp)
-    abortSources{k} = fullfile('AbortCode', abortCpp(k).name);
-end
-sources = [sources; abortSources];
 
 % Check header dependencies timestamps
 headers = {
@@ -88,15 +89,7 @@ headers = {
     'astra_structs.h'
     'controller_and_estimator.h'
     'ASTRA_Trajectory_Data.h'
-    'AbortCode.h'
 };
-
-abortHdr = dir(fullfile(abortDir, '*.h'));
-abortHeaders = cell(numel(abortHdr), 1);
-for k = 1:numel(abortHdr)
-    abortHeaders{k} = fullfile('AbortCode', abortHdr(k).name);
-end
-headers = [headers; abortHeaders];
 
 maxHeaderTime = 0;
 for h = 1:numel(headers)
@@ -134,7 +127,6 @@ for k = 1:numel(sources)
         mex('-c', '-D_USE_MATH_DEFINES', ...
             ['-I' extrasDir], ...
             ['-I' eigenDir], ...
-            ['-I' abortDir], ...
             ['-I' cppDir], ...
             srcFile, ...
             '-outdir', objDir);
