@@ -1,11 +1,22 @@
 function out = FluidProperties(fluid, mode, in1, in2, in3, in4)
-% FLUIDPROPERTIES Unified thermodynamic and transport property evaluation
+% FLUIDPROPERTIES High-speed thermodynamic & transport property evaluation
+% Uses persistent griddedInterpolant lookup tables pre-generated from CoolProp
+% via generateFluidPropertyTables.m. Automatically falls back to direct CoolProp
+% evaluation if tables are not yet generated.
+%
 % Supports Nitrogen, Oxygen, and Isopropanol (IPA).
 %
 % Calling Signatures:
 %   props = FluidProperties(fluid, 'From_u_rho', u, rho)
 %   props = FluidProperties(fluid, 'From_P_T', P, T)
 %   val   = FluidProperties(fluid, prop_out, in1_name, in1_val, in2_name, in2_val)
+%   FluidProperties('reset') % Optional utility to force-reload tables from disk
+
+    if nargin == 1 && strcmpi(fluid, 'reset')
+        clear resolveFromURho resolveFromPT loadFluidTables;
+        out = true;
+        return;
+    end
 
     % Standardize fluid name
     fluidLower = lower(fluid);
@@ -27,12 +38,10 @@ function out = FluidProperties(fluid, mode, in1, in2, in3, in4)
             u   = in1;
             rho = in2;
             out = resolveFromURho(fluidName, isCoolProp, u, rho);
-
         case 'from_p_t'
             P = in1;
             T = in2;
             out = resolveFromPT(fluidName, isCoolProp, P, T);
-
         otherwise
             % Generic property query: FluidProperties(fluid, prop_out, in1_name, in1_val, in2_name, in2_val)
             prop_out = mode;
@@ -40,7 +49,6 @@ function out = FluidProperties(fluid, mode, in1, in2, in3, in4)
             in1_val  = in2;
             in2_name = in3;
             in2_val  = in4;
-
             if (strcmpi(in1_name, 'P') && strcmpi(in2_name, 'T'))
                 P_eval = in1_val; T_eval = in2_val;
             elseif (strcmpi(in1_name, 'T') && strcmpi(in2_name, 'P'))
@@ -48,8 +56,8 @@ function out = FluidProperties(fluid, mode, in1, in2, in3, in4)
             else
                 P_eval = 101325; T_eval = 293.15;
             end
-
             props_eval = resolveFromPT(fluidName, isCoolProp, P_eval, T_eval);
+            
             switch upper(prop_out)
                 case {'D', 'DMASS', 'RHO', 'DENSITY'}
                     out = props_eval.rho;
@@ -75,130 +83,170 @@ function out = FluidProperties(fluid, mode, in1, in2, in3, in4)
     end
 end
 
-%% --- Helper: Resolve All Properties from (u, rho) ---
-function props = resolveFromURho(fluidName, isCoolProp, u, rho)
-    persistent GI_P_n2 GI_T_n2 GI_gamma_n2
-    persistent GI_P_ox GI_T_ox GI_gamma_ox
-    persistent TablesLoaded
-
-    % Initialize Interpolants from precomputed tables if not already loaded
-    if isempty(TablesLoaded)
-        TablesLoaded = false;
-        try
-            % Check relative paths for pre-generated tables
-            matPaths = {
-                fullfile(pwd, 'sandbox', 'experiments', 'Fluid Properties', 'FluidPropertyTables.mat'), ...
-                fullfile(pwd, 'Fluid Properties', 'FluidPropertyTables.mat'), ...
-                fullfile(fileparts(mfilename('fullpath')), '..', 'Fluid Properties', 'FluidPropertyTables.mat')
-            };
-            matFile = '';
-            for mp = 1:length(matPaths)
-                if exist(matPaths{mp}, 'file')
-                    matFile = matPaths{mp};
-                    break;
-                end
-            end
-
-            if ~isempty(matFile)
-                Tbl = load(matFile);
-                GI_P_n2     = griddedInterpolant({Tbl.rho_vec_n2, Tbl.u_vec_n2}, Tbl.P_grid_n2, 'linear', 'nearest');
-                GI_T_n2     = griddedInterpolant({Tbl.rho_vec_n2, Tbl.u_vec_n2}, Tbl.T_grid_n2, 'linear', 'nearest');
-                GI_gamma_n2 = griddedInterpolant({Tbl.rho_vec_n2, Tbl.u_vec_n2}, Tbl.GAMMA_grid_n2, 'linear', 'nearest');
-
-                GI_P_ox     = griddedInterpolant({Tbl.rho_vec_ox, Tbl.u_vec_ox}, Tbl.P_grid_ox, 'linear', 'nearest');
-                GI_T_ox     = griddedInterpolant({Tbl.rho_vec_ox, Tbl.u_vec_ox}, Tbl.T_grid_ox, 'linear', 'nearest');
-                GI_gamma_ox = griddedInterpolant({Tbl.rho_vec_ox, Tbl.u_vec_ox}, Tbl.GAMMA_grid_ox, 'linear', 'nearest');
-
-                TablesLoaded = true;
-            end
-        catch
-            TablesLoaded = false;
-        end
+%% =========================================================================
+%  Helper: Centralized Singleton Loader for Precomputed Interpolants
+%% =========================================================================
+function DB = loadFluidTables()
+    persistent CachedDB
+    if ~isempty(CachedDB)
+        DB = CachedDB;
+        return;
     end
 
-    % Safeguards
-    rho = max(rho, 1e-4);
+    DB.URhoLoaded = false;
+    DB.PTLoaded   = false;
+    DB.FullURho   = false;
+
+    try
+        thisDir = fileparts(mfilename('fullpath'));
+        matPaths = {
+            fullfile(thisDir, 'FluidPropertyTables.mat'), ...
+            fullfile(thisDir, '..', 'Fluid Properties', 'FluidPropertyTables.mat'), ...
+            fullfile(pwd, 'FluidPropertyTables.mat'), ...
+            fullfile(pwd, 'Fluid Properties', 'FluidPropertyTables.mat'), ...
+            fullfile(pwd, 'sandbox', 'experiments', 'Fluid Properties', 'FluidPropertyTables.mat')
+        };
+        matFile = '';
+        for mp = 1:length(matPaths)
+            if exist(matPaths{mp}, 'file')
+                matFile = matPaths{mp};
+                break;
+            end
+        end
+
+        if ~isempty(matFile)
+            Tbl = load(matFile);
+
+            % 1. Check for Full (u, rho) CoolProp Tables (from generateFluidPropertyTables.m)
+            if isfield(Tbl, 'URho_n2') && isfield(Tbl, 'URho_ox')
+                DB.URho_n2 = buildInterpolantSet({Tbl.URho_n2.rho_vec, Tbl.URho_n2.u_vec}, Tbl.URho_n2, {'P','T','h','cp','gamma','mu','k'});
+                DB.URho_ox = buildInterpolantSet({Tbl.URho_ox.rho_vec, Tbl.URho_ox.u_vec}, Tbl.URho_ox, {'P','T','h','cp','gamma','mu','k'});
+                DB.URhoLoaded = true;
+                DB.FullURho   = true;
+            elseif isfield(Tbl, 'rho_vec_n2')
+                % Legacy partial table fallback
+                DB.URho_n2.P     = griddedInterpolant({Tbl.rho_vec_n2, Tbl.u_vec_n2}, Tbl.P_grid_n2, 'linear', 'nearest');
+                DB.URho_n2.T     = griddedInterpolant({Tbl.rho_vec_n2, Tbl.u_vec_n2}, Tbl.T_grid_n2, 'linear', 'nearest');
+                DB.URho_n2.gamma = griddedInterpolant({Tbl.rho_vec_n2, Tbl.u_vec_n2}, Tbl.GAMMA_grid_n2, 'linear', 'nearest');
+                
+                DB.URho_ox.P     = griddedInterpolant({Tbl.rho_vec_ox, Tbl.u_vec_ox}, Tbl.P_grid_ox, 'linear', 'nearest');
+                DB.URho_ox.T     = griddedInterpolant({Tbl.rho_vec_ox, Tbl.u_vec_ox}, Tbl.T_grid_ox, 'linear', 'nearest');
+                DB.URho_ox.gamma = griddedInterpolant({Tbl.rho_vec_ox, Tbl.u_vec_ox}, Tbl.GAMMA_grid_ox, 'linear', 'nearest');
+                DB.URhoLoaded = true;
+                DB.FullURho   = false;
+            end
+
+            % 2. Check for Full (P, T) CoolProp Tables (interpolated on log10(P) and T)
+            if isfield(Tbl, 'PT_n2') && isfield(Tbl, 'PT_ox')
+                DB.PT_n2 = buildInterpolantSet({Tbl.PT_n2.logP_vec, Tbl.PT_n2.T_vec}, Tbl.PT_n2, {'rho','u','h','cp','gamma','mu','k'});
+                DB.PT_ox = buildInterpolantSet({Tbl.PT_ox.logP_vec, Tbl.PT_ox.T_vec}, Tbl.PT_ox, {'rho','u','h','cp','gamma','mu','k'});
+                DB.PTLoaded = true;
+            end
+        end
+    catch
+        DB.URhoLoaded = false;
+        DB.PTLoaded   = false;
+    end
+
+    CachedDB = DB;
+end
+
+function S = buildInterpolantSet(gridVecs, srcStruct, fieldList)
+    S = struct();
+    for k = 1:length(fieldList)
+        fn = fieldList{k};
+        S.(fn) = griddedInterpolant(gridVecs, srcStruct.(fn), 'linear', 'nearest');
+    end
+end
+
+%% =========================================================================
+%  Helper: Resolve All Properties from (u, rho)
+%% =========================================================================
+function props = resolveFromURho(fluidName, isCoolProp, u, rho)
+    rho = max(rho, 1e-4); % Safeguard
+
+    % Array broadcasting if inputs are mismatched sizes
+    if isscalar(u) && ~isscalar(rho), u = u .* ones(size(rho)); end
+    if isscalar(rho) && ~isscalar(u), rho = rho .* ones(size(u)); end
 
     if isCoolProp
-        if TablesLoaded
+        DB = loadFluidTables();
+        if DB.URhoLoaded
             if strcmp(fluidName, 'Nitrogen')
-                P     = max(GI_P_n2(rho, u), 1000);
-                T     = max(GI_T_n2(rho, u), 60);
-                h     = u + P / rho;
-                gamma = GI_gamma_n2(rho, u);
-                mu    = 1.78e-5 * ((T / 300)^0.72);
-                k     = 0.026 * ((T / 300)^0.85);
-                cp    = gamma * 296.8 / max(gamma - 1, 0.05);
-            else % Oxygen
-                if u < -50000 % Subcooled Liquid Oxygen
-                    T     = max(60.0, 90.0 + (u + 1.25e5) / 1700.0);
-                    rho_calc = max(1141.0 - 4.5 * (T - 90.0), 900.0);
-                    P     = 101325;
-                    h     = u + P / rho_calc;
-                    gamma = 1.41;
-                    mu    = 1.8e-4;
-                    k     = 0.15;
-                    cp    = 1700.0;
-                else
-                    P     = max(GI_P_ox(rho, u), 1000);
-                    T     = max(GI_T_ox(rho, u), 60);
-                    h     = u + P / rho;
-                    gamma = GI_gamma_ox(rho, u);
-                    mu    = 2.0e-5 * ((T / 300)^0.75);
-                    k     = 0.026 * ((T / 300)^0.85);
-                    cp    = gamma * 259.8 / max(gamma - 1, 0.05);
+                G = DB.URho_n2;
+                R_spec = 296.8;
+                mu_exp = 0.72; mu_ref = 1.78e-5;
+            else
+                G = DB.URho_ox;
+                R_spec = 259.8;
+                mu_exp = 0.75; mu_ref = 2.0e-5;
+            end
+
+            P     = max(G.P(rho, u), 1000);
+            T     = max(G.T(rho, u), 60);
+            gamma = G.gamma(rho, u);
+
+            if DB.FullURho
+                h  = G.h(rho, u);
+                cp = G.cp(rho, u);
+                mu = G.mu(rho, u);
+                k  = G.k(rho, u);
+            else
+                h  = u + P ./ rho;
+                mu = mu_ref .* ((T ./ 300).^mu_exp);
+                k  = 0.026 .* ((T ./ 300).^0.85);
+                cp = gamma .* R_spec ./ max(gamma - 1, 0.05);
+            end
+
+            if strcmp(fluidName, 'Oxygen')
+                isSubLOX = (u < -50000.0);
+                if any(isSubLOX(:))
+                    u_sub   = u(isSubLOX);
+                    T_sub   = max(60.0, 90.0 + (u_sub + 1.33775e5) ./ 1700.0);
+                    rho_sub = max(1141.0 - 4.5 .* (T_sub - 90.0), 900.0);
+                    T(isSubLOX)     = T_sub;
+                    rho(isSubLOX)   = rho_sub;
+                    P(isSubLOX)     = 101325.0;
+                    h(isSubLOX)     = u_sub + 101325.0 ./ rho_sub;
+                    gamma(isSubLOX) = 1.41;
+                    mu(isSubLOX)    = 1.8e-4;
+                    k(isSubLOX)     = 0.15;
+                    cp(isSubLOX)    = 1700.0;
                 end
             end
         else
-            % Fallback to direct CoolProp PropsSI calls if tables are not available
-            try
-                P = double(py.CoolProp.CoolProp.PropsSI('P', 'Umass', u, 'Dmass', rho, fluidName));
-                T = double(py.CoolProp.CoolProp.PropsSI('T', 'Umass', u, 'Dmass', rho, fluidName));
-                h = double(py.CoolProp.CoolProp.PropsSI('Hmass', 'Umass', u, 'Dmass', rho, fluidName));
-            catch
-                P = max(101325, rho * 296.8 * 293.15);
-                T = max(70, u / 1000 + 293.15);
-                h = u + P / rho;
-            end
+            % Direct CoolProp fallback if .mat file is missing
+            out_sz = size(u);
+            P = zeros(out_sz); T = zeros(out_sz); h = zeros(out_sz);
+            cp = zeros(out_sz); cv = zeros(out_sz); gamma = zeros(out_sz);
+            mu = zeros(out_sz); k = zeros(out_sz);
 
-            try
-                cp = double(py.CoolProp.CoolProp.PropsSI('Cpmass', 'P', P, 'T', T, fluidName));
-                cv = double(py.CoolProp.CoolProp.PropsSI('Cvmass', 'P', P, 'T', T, fluidName));
-                gamma = max(1.1, min(1.67, cp / max(cv, 1e-3)));
-            catch
-                cp = 1040;
-                gamma = 1.4;
-            end
-
-            try
-                mu = double(py.CoolProp.CoolProp.PropsSI('V', 'P', P, 'T', T, fluidName));
-            catch
-                mu = 1.8e-5;
-            end
-
-            try
-                k = double(py.CoolProp.CoolProp.PropsSI('L', 'P', P, 'T', T, fluidName));
-            catch
-                k = 0.026;
+            for i = 1:numel(u)
+                P(i) = double(py.CoolProp.CoolProp.PropsSI('P', 'Umass', u(i), 'Dmass', rho(i), fluidName));
+                T(i) = double(py.CoolProp.CoolProp.PropsSI('T', 'Umass', u(i), 'Dmass', rho(i), fluidName));
+                h(i) = double(py.CoolProp.CoolProp.PropsSI('Hmass', 'Umass', u(i), 'Dmass', rho(i), fluidName));
+                
+                cp(i) = double(py.CoolProp.CoolProp.PropsSI('Cpmass', 'P', P(i), 'T', T(i), fluidName));
+                cv(i) = double(py.CoolProp.CoolProp.PropsSI('Cvmass', 'P', P(i), 'T', T(i), fluidName));
+                gamma(i) = max(1.1, min(1.67, cp(i) ./ max(cv(i), 1e-3)));
+                
+                mu(i) = double(py.CoolProp.CoolProp.PropsSI('V', 'P', P(i), 'T', T(i), fluidName));
+                k(i)  = double(py.CoolProp.CoolProp.PropsSI('L', 'P', P(i), 'T', T(i), fluidName));
             end
         end
-
     else
-        % IPA (Incompressible Liquid Evaluation)
-        % Reference state: 293.15 K, 101325 Pa -> u ~ 0, rho ~ 786
+        % IPA (Incompressible Liquid Evaluation - Natively Vectorized)
         cp_ipa = 2600; % J/(kg-K) approximate average
-        T = 293.15 + u / cp_ipa;
+        T = 293.15 + u ./ cp_ipa;
         T = max(190, min(400, T)); % Bounds
-
-        % Pure analytical calibrated IPA liquid properties (zero interp2 overhead)
         dT = T - 293.15;
-        cp = 2570.0 + 5.2 * dT;
-        mu = 2.4e-3 * exp(-0.025 * max(-50, min(100, dT)));
+        
+        cp = 2570.0 + 5.2 .* dT;
+        mu = 2.4e-3 .* exp(-0.025 .* max(-50, min(100, dT)));
         k  = 0.14;
-
-        P = 101325; % Bulk thermodynamic pressure; hydraulic pressure set by network
-        h = u + P / max(rho, 10);
-        gamma = 1.15;
+        P = 101325 .* ones(size(T)); % Bulk thermodynamic pressure
+        h = u + P ./ max(rho, 10);
+        gamma = 1.15 .* ones(size(T));
     end
 
     props.P     = P;
@@ -212,78 +260,75 @@ function props = resolveFromURho(fluidName, isCoolProp, u, rho)
     props.k     = k;
 end
 
-%% --- Helper: Resolve All Properties from (P, T) ---
+%% =========================================================================
+%  Helper: Resolve All Properties from (P, T)
+%% =========================================================================
 function props = resolveFromPT(fluidName, isCoolProp, P, T)
     P = max(P, 1000); % Positive pressure
     T = max(T, 50);   % Positive temperature
 
+    % Array broadcasting if inputs are mismatched sizes
+    if isscalar(P) && ~isscalar(T), P = P .* ones(size(T)); end
+    if isscalar(T) && ~isscalar(P), T = T .* ones(size(P)); end
+
     if isCoolProp
-        if strcmp(fluidName, 'Oxygen')
-            try
-                rho = double(py.CoolProp.CoolProp.PropsSI('D', 'P', P, 'T', T, 'Oxygen'));
-                u   = double(py.CoolProp.CoolProp.PropsSI('Umass', 'P', P, 'T', T, 'Oxygen'));
-                h   = double(py.CoolProp.CoolProp.PropsSI('Hmass', 'P', P, 'T', T, 'Oxygen'));
-                cp  = double(py.CoolProp.CoolProp.PropsSI('Cpmass', 'P', P, 'T', T, 'Oxygen'));
-                gamma = double(py.CoolProp.CoolProp.PropsSI('isentropic_expansion_coefficient', 'P', P, 'T', T, 'Oxygen'));
-                mu  = double(py.CoolProp.CoolProp.PropsSI('V', 'P', P, 'T', T, 'Oxygen'));
-                k   = double(py.CoolProp.CoolProp.PropsSI('L', 'P', P, 'T', T, 'Oxygen'));
-            catch
-                if T < 130
-                    % Subcooled Liquid Oxygen (LOX)
-                    rho = max(1141.0 - 4.5 * (T - 90.0), 900.0);
-                    cp  = 1700.0;
-                    u   = cp * (T - 90.0) - 1.3377e5;
-                    h   = u + P / rho;
-                    gamma = 1.41;
-                    mu  = 1.8e-4;
-                    k   = 0.15;
-                else
-                    % Gaseous Oxygen
-                    R_ox = 259.8;
-                    rho = P / (R_ox * T);
-                    cp  = 918.0;
-                    cv  = 658.0;
-                    u   = cv * (T - 293.15) + 2.0e5;
-                    h   = u + P / rho;
-                    gamma = 1.395;
-                    mu  = 2.0e-5;
-                    k   = 0.026;
+        DB = loadFluidTables();
+        if DB.PTLoaded
+            if strcmp(fluidName, 'Nitrogen')
+                G = DB.PT_n2;
+            else
+                G = DB.PT_ox;
+            end
+            logP = log10(P);
+            rho   = G.rho(logP, T);
+            u     = G.u(logP, T);
+            h     = G.h(logP, T);
+            cp    = G.cp(logP, T);
+            gamma = G.gamma(logP, T);
+            mu    = G.mu(logP, T);
+            k     = G.k(logP, T);
+
+            if strcmp(fluidName, 'Oxygen')
+                isSubLOX = (T <= 150.0) & (P >= 0.98e5 .* 10.^(3.9523 - 340.024 ./ max(T - 4.144, 1.0)));
+                if any(isSubLOX(:))
+                    T_sub   = T(isSubLOX);
+                    rho_sub = max(1141.0 - 4.5 .* (T_sub - 90.0), 900.0);
+                    u_sub   = 1700.0 .* (T_sub - 90.0) - 1.33775e5;
+                    rho(isSubLOX)   = rho_sub;
+                    cp(isSubLOX)    = 1700.0;
+                    u(isSubLOX)     = u_sub;
+                    h(isSubLOX)     = u_sub + P(isSubLOX) ./ rho_sub;
+                    gamma(isSubLOX) = 1.41;
+                    mu(isSubLOX)    = 1.8e-4;
+                    k(isSubLOX)     = 0.15;
                 end
             end
         else
-            % Nitrogen (Gas / Supercritical)
-            try
-                rho = double(py.CoolProp.CoolProp.PropsSI('D', 'P', P, 'T', T, 'Nitrogen'));
-                u   = double(py.CoolProp.CoolProp.PropsSI('Umass', 'P', P, 'T', T, 'Nitrogen'));
-                h   = double(py.CoolProp.CoolProp.PropsSI('Hmass', 'P', P, 'T', T, 'Nitrogen'));
-                cp  = double(py.CoolProp.CoolProp.PropsSI('Cpmass', 'P', P, 'T', T, 'Nitrogen'));
-                gamma = double(py.CoolProp.CoolProp.PropsSI('isentropic_expansion_coefficient', 'P', P, 'T', T, 'Nitrogen'));
-                mu  = double(py.CoolProp.CoolProp.PropsSI('V', 'P', P, 'T', T, 'Nitrogen'));
-                k   = double(py.CoolProp.CoolProp.PropsSI('L', 'P', P, 'T', T, 'Nitrogen'));
-            catch
-                R_n2 = 296.8;
-                % Real gas compressibility correction for high-pressure COPV
-                Z = 1.0 + 0.00045 * (P / 1e5) * (293.15 / T);
-                rho = P / (Z * R_n2 * T);
-                cp  = 1040.0;
-                cv  = 743.0;
-                u   = cv * (T - 293.15) + 1.559e5;
-                h   = u + P / rho;
-                gamma = 1.40;
-                mu  = 1.78e-5;
-                k   = 0.026;
+            % Direct CoolProp evaluation loop fallback
+            out_sz = size(P);
+            rho = zeros(out_sz); u = zeros(out_sz); h = zeros(out_sz);
+            cp = zeros(out_sz); gamma = zeros(out_sz); mu = zeros(out_sz); k = zeros(out_sz);
+            
+            for i = 1:numel(P)
+                rho(i)   = double(py.CoolProp.CoolProp.PropsSI('D', 'P', P(i), 'T', T(i), fluidName));
+                u(i)     = double(py.CoolProp.CoolProp.PropsSI('Umass', 'P', P(i), 'T', T(i), fluidName));
+                h(i)     = double(py.CoolProp.CoolProp.PropsSI('Hmass', 'P', P(i), 'T', T(i), fluidName));
+                cp(i)    = double(py.CoolProp.CoolProp.PropsSI('Cpmass', 'P', P(i), 'T', T(i), fluidName));
+                gamma(i) = double(py.CoolProp.CoolProp.PropsSI('isentropic_expansion_coefficient', 'P', P(i), 'T', T(i), fluidName));
+                mu(i)    = double(py.CoolProp.CoolProp.PropsSI('V', 'P', P(i), 'T', T(i), fluidName));
+                k(i)     = double(py.CoolProp.CoolProp.PropsSI('L', 'P', P(i), 'T', T(i), fluidName));
             end
         end
     else
-        % IPA (Isopropanol - subcooled liquid analytical model)
+        % IPA (Isopropanol - subcooled liquid analytical model - Natively Vectorized)
         dT  = T - 293.15;
-        rho = 786.0 - 0.85 * dT;
-        cp  = 2570.0 + 5.2 * dT;
-        mu  = 2.4e-3 * exp(-0.025 * max(-50, min(100, dT)));
-        k   = 0.14;
-        gamma = 1.15;
-        u   = cp * dT;
-        h   = u + P / rho;
+        rho = 786.0 - 0.85 .* dT;
+        cp  = 2570.0 + 5.2 .* dT;
+        mu  = 2.4e-3 .* exp(-0.025 .* max(-50, min(100, dT)));
+        k   = 0.14 .* ones(size(T));
+        gamma = 1.15 .* ones(size(T));
+        u   = cp .* dT;
+        h   = u + P ./ rho;
     end
 
     props.P     = P;
@@ -295,39 +340,4 @@ function props = resolveFromPT(fluidName, isCoolProp, P, T)
     props.gamma = gamma;
     props.mu    = mu;
     props.k     = k;
-end
-
-%% --- Helper: Evaluate Single Property for IPA ---
-function val = evalIPAProperty(prop_out, in1_name, in1_val, in2_name, in2_val) %#ok<DEFNU>
-    % Map inputs to P and T
-    if (strcmpi(in1_name, 'P') && strcmpi(in2_name, 'T'))
-        P = in1_val; T = in2_val;
-    elseif (strcmpi(in1_name, 'T') && strcmpi(in2_name, 'P'))
-        T = in1_val; P = in2_val;
-    else
-        P = 101325; T = 293.15;
-    end
-
-    dT  = T - 293.15;
-    rho = 786.0 - 0.85 * dT;
-    cp  = 2570.0 + 5.2 * dT;
-    mu  = 2.4e-3 * exp(-0.025 * max(-50, min(100, dT)));
-    k   = 0.14;
-
-    switch upper(prop_out)
-        case {'D', 'DMASS', 'RHO'}
-            val = rho;
-        case {'CP', 'CPMASS'}
-            val = cp;
-        case {'V', 'VISCOSITY'}
-            val = mu;
-        case {'L', 'CONDUCTIVITY'}
-            val = k;
-        case {'HMASS', 'H'}
-            val = cp * dT + P / rho;
-        case {'UMASS', 'U'}
-            val = cp * dT;
-        otherwise
-            val = 0;
-    end
 end

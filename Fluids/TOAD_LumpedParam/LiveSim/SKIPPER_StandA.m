@@ -1,30 +1,26 @@
 function [System, InitialState] = SKIPPER_StandA()
 %% SKIPPER_StandA.m: Test Stand A Fluid Topology for SKIPPER Hot-Fire
 % Fixed 550 psi supply LOX and IPA run tanks feeding SKIPPER combustor node
-% via variable throttle valves, line drop orifices, and injector orifices.
+% via variable throttle valves, regen cooling drop, and injector orifices.
 % Outflow exits through choked sonic nozzle into atmospheric boundary sink.
 %
 % Topology:
 %   Nodes:
 %     1. TK_OX          - Fixed Boundary LOX at 550 psi (90.17 K)
 %     2. TK_FU          - Fixed Boundary IPA at 550 psi (293.15 K)
-%     3. OX_Valve_Down  - Line/manifold volume downstream of OX throttle (0.5 L)
-%     4. OX_Manifold    - Line/manifold volume before OX injector (0.5 L)
-%     5. FU_Valve_Down  - Line/manifold volume downstream of FU throttle (0.5 L)
-%     6. FU_Regen_Inlet - Line/manifold volume at regen jacket inlet (0.3 L)
-%     7. FU_Manifold    - Line/manifold volume before FU injector (0.5 L)
-%     8. SKIPPER        - Main combustor chamber node (1.8 L, cstar = 1550 m/s)
-%     9. Atmosphere     - Ambient boundary sink (101,325 Pa, 293.15 K)
+%     3. OX_Manifold    - Line/manifold volume before OX injector (0.1 L)
+%     4. FU_Regen_Inlet - Line/manifold volume at regen jacket inlet (0.1 L)
+%     5. FU_Manifold    - Line/manifold volume before FU injector (27.2 mL)
+%     6. SKIPPER        - Main combustor chamber node (1.302 L, cstar = 1299 m/s)
+%     7. Atmosphere     - Ambient boundary sink (101,325 Pa, 293.15 K)
 %
 %   Links:
 %     1. Valve_OX       - Main throttle valve on LOX feed (MaxCv = 2.5)
-%     2. OX_Line        - Line pressure drop between valve and manifold (Cv = 8.0)
-%     3. Inj_OX         - Injector orifice into SKIPPER (A = 3.25e-5 m^2, Cd = 0.70)
-%     4. Valve_FU       - Main throttle valve on Fuel feed (MaxCv = 2.5)
-%     5. FU_Line        - Line pressure drop between valve and regen (Cv = 10.0)
-%     6. Regen_Line     - Regen cooling jacket pressure drop (Cv = 4.5)
-%     7. Inj_FU         - Injector orifice into SKIPPER (A = 3.65e-5 m^2, Cd = 0.75)
-%     8. Nozzle         - Sonic throat nozzle into atmosphere (A = 7.14e-4 m^2, Cd = 0.98)
+%     2. Inj_OX         - Injector orifice into SKIPPER (A = 2.56012e-5 m^2, Cd = 1.0)
+%     3. Valve_FU       - Main throttle valve on Fuel feed (MaxCv = 2.5)
+%     4. Regen_Line     - Regen cooling jacket pressure drop (Cv = 1.053)
+%     5. Inj_FU         - Injector orifice into SKIPPER (A = 3.32903e-5 m^2, Cd = 1.0)
+%     6. Nozzle         - Sonic throat nozzle into atmosphere (A = 1.2810e-3 m^2, Cd = 0.95)
 %
 % Standardized for StepSimulation universal lumped-parameter solver.
 
@@ -80,8 +76,8 @@ function [System, InitialState] = SKIPPER_StandA()
         'P', P_atm, 'T', 293.15, 'h', props_fu_init.h, ...
         'gamma', 1.15, 'Fixed', false, 'm_liq', m_fu_reg0, 'm_gas', 1e-5);
 
-    % Node 5: FU_Manifold (Line volume before FU injector, V = 0.1 L, Fluid = 'IPA')
-    V_fu_man = 2.72e-5; 
+    % Node 5: FU_Manifold (Line volume before FU injector, V = 27.2 mL, Fluid = 'IPA')
+    V_fu_man = 2.72e-5;
     m_fu_man0 = props_fu_init.rho * V_fu_man;
     State.Nodes.FU_Manifold = struct(...
         'ID', 5, 'Name', 'FU_Manifold', 'Type', 'Line', 'Fluid', 'IPA', ...
@@ -90,7 +86,7 @@ function [System, InitialState] = SKIPPER_StandA()
         'P', P_atm, 'T', 293.15, 'h', props_fu_init.h, ...
         'gamma', 1.15, 'Fixed', false, 'm_liq', m_fu_man0, 'm_gas', 1e-5);
 
-    % Node 6: SKIPPER (Combustor node, V = 0.0018 m^3, Fluid = 'CombustionGas', cstar = 1550)
+    % Node 6: SKIPPER (Combustor node, V = 1.302 L, Fluid = 'CombustionGas', cstar = 1299 m/s)
     V_skip = 0.001302;
     props_gas_init = FluidProperties('Nitrogen', 'From_P_T', P_atm, 293.15);
     m_skip0 = props_gas_init.rho * V_skip;
@@ -99,7 +95,7 @@ function [System, InitialState] = SKIPPER_StandA()
         'V', V_skip, 'm', m_skip0, 'U', props_gas_init.u * m_skip0, ...
         'u', props_gas_init.u, 'rho', props_gas_init.rho, ...
         'P', P_atm, 'T', 293.15, 'h', props_gas_init.h, ...
-        'gamma', 1.21, 'cstar', 1550.0, 'isLit', false, ...
+        'gamma', 1.21, 'cstar', 1299.0, 'isLit', false, ...
         'SparkActive', false, 'TorchLit', false, 'Fixed', false, ...
         'm_liq', 0.0, 'm_gas', m_skip0);
 
@@ -121,14 +117,14 @@ function [System, InitialState] = SKIPPER_StandA()
     % Link 2: Inj_OX (Injector orifice: OX_Manifold -> SKIPPER)
     Links.Inj_OX = struct('ID', 2, 'Name', 'Inj_OX', 'Type', 'Orifice', ...
         'Up', 'OX_Manifold', 'Down', 'SKIPPER', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
-        'A', 2.56012e-5, 'Cd', 1, 'MaxCv', 0.0, 'Cv', 0.0, 'State', 1.0, 'Tau', 0.0, 'IsOneWay', true);
+        'A', 2.56012e-5, 'Cd', 1.0, 'MaxCv', 0.0, 'Cv', 0.0, 'State', 1.0, 'Tau', 0.0, 'IsOneWay', true);
 
     % Link 3: Valve_FU (Throttle valve: TK_FU -> FU_Regen_Inlet)
     Links.Valve_FU = struct('ID', 3, 'Name', 'Valve_FU', 'Type', 'Throttle', ...
         'Up', 'TK_FU', 'Down', 'FU_Regen_Inlet', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
         'MaxCv', 2.5, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.05, 'IsOneWay', true);
 
-    % Link 4: Regen_Line (Regen pressure drop: FU_Regen_Inlet -> FU_Manifold, tuned for 155 psi dP at target flow)
+    % Link 4: Regen_Line (Regen pressure drop: FU_Regen_Inlet -> FU_Manifold, 155.7 psi dP at 1.62 lbm/s)
     Links.Regen_Line = struct('ID', 4, 'Name', 'Regen_Line', 'Type', 'Orifice', ...
         'Up', 'FU_Regen_Inlet', 'Down', 'FU_Manifold', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
         'MaxCv', 1.053, 'Cv', 1.053, 'State', 1.0, 'Tau', 0.0, 'IsOneWay', false);
@@ -136,12 +132,12 @@ function [System, InitialState] = SKIPPER_StandA()
     % Link 5: Inj_FU (Injector orifice: FU_Manifold -> SKIPPER)
     Links.Inj_FU = struct('ID', 5, 'Name', 'Inj_FU', 'Type', 'Orifice', ...
         'Up', 'FU_Manifold', 'Down', 'SKIPPER', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
-        'A', 3.32903e-5, 'Cd', 1, 'MaxCv', 0.0, 'Cv', 0.0, 'State', 1.0, 'Tau', 0.0, 'IsOneWay', true);
+        'A', 3.32903e-5, 'Cd', 1.0, 'MaxCv', 0.0, 'Cv', 0.0, 'State', 1.0, 'Tau', 0.0, 'IsOneWay', true);
 
-    % Link 6: Nozzle (Sonic throat orifice: SKIPPER -> Atmosphere)
+    % Link 6: Nozzle (Sonic throat nozzle: SKIPPER -> Atmosphere)
     Links.Nozzle = struct('ID', 6, 'Name', 'Nozzle', 'Type', 'Nozzle', ...
         'Up', 'SKIPPER', 'Down', 'Atmosphere', 'UpPort', 'Bulk', 'DownPort', 'Bulk', ...
-        'A', 7.14e-4, 'Cd', 0.98, 'MaxCv', 0.0, 'Cv', 0.0, 'State', 1.0, 'Tau', 0.0, 'IsOneWay', true);
+        'A', 1.2810e-3, 'Cd', 0.95, 'MaxCv', 0.0, 'Cv', 0.0, 'State', 1.0, 'Tau', 0.0, 'IsOneWay', true);
 
     %% 3. Assemble Homogeneous Arrays & Connection Maps
     nodeNames = fieldnames(State.Nodes);
@@ -189,11 +185,11 @@ function [System, InitialState] = SKIPPER_StandA()
         System.Link.State.(fn) = Links.(fn).State;
     end
 
-    State.Time = 0.0;
+    State.Time       = 0.0;
     State.LinkStates = System.Link.State;
     State.NodeArray  = NodeArray;
     State.LinkArray  = LinkArray;
-    InitialState = State;
+    InitialState     = State;
 end
 
 %% --- Helper: Parse Port Selector (0 = Bulk, 1 = Ullage, 2 = Liquid) ---

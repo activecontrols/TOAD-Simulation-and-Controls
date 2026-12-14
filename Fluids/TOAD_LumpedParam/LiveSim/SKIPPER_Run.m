@@ -1,44 +1,47 @@
 %% SKIPPER_Run.m: Master Simulation Script for SKIPPER Test Stand A
 % Executes full 15-second hot-fire test sequence:
-%   - 0.0 to 5.0 s:  Cold Dwell (Valves closed, IGN = 0)
-%   - 5.0 to 10.0 s: Hot-Fire Burn (Valves open, IGN = 1)
+%   - 0.0 to 5.0 s:   Cold Dwell (Valves closed, IGN = 0)
+%   - 5.0 to 10.0 s:  Hot-Fire Burn (Valves open, IGN = 1)
 %   - 10.0 to 15.0 s: Cutoff Dwell (Valves closed, IGN = 0)
 %
-% Architecture & schemas modeled after PressCode_Run.m and TOADPressCode.m.
-% Includes clean modular valve actuation & angle-to-Cv controller interface.
-% Saves run outputs to sandbox/experiments/SKIPPER_Run_Out.mat and
-% multi-panel diagnostics figure to sandbox/experiments/SKIPPER_Run_Results.png.
+% Target steady-state burn (Decision 2B, cstar = 1299 m/s, A_t = 1.2810e-3 m^2):
+%   Pc = 250.0 psi, O/F = 1.20, mdot_ox = 0.880 kg/s, mdot_fu = 0.735 kg/s,
+%   Regen dP = 155.7 psi.
 
 clear; clc; close all;
-fprintf('SKIPPER Hotfire Sim');
+fprintf('SKIPPER Hotfire Sim\n');
 
 %% Path Management
 scriptDir = fileparts(mfilename('fullpath'));
-candidates = {
-    scriptDir, ...
-    fullfile(scriptDir, '..', 'Core'), ...
-    fullfile(scriptDir, '..', 'Thermal'), ...
-    fullfile(scriptDir, '..', 'Helpers'), ...
-    fullfile(scriptDir, '..', 'Config'), ...
-    fullfile(scriptDir, '..', 'Fluid Properties'), ...
-    fullfile(pwd, 'sandbox', 'experiments', 'LiveSim'), ...
-    fullfile(pwd, 'sandbox', 'experiments', 'Core'), ...
-    fullfile(pwd, 'sandbox', 'experiments', 'Thermal'), ...
-    fullfile(pwd, 'sandbox', 'experiments', 'Helpers'), ...
-    fullfile(pwd, 'sandbox', 'experiments', 'Fluid Properties'), ...
-    fullfile(pwd, 'TOAD_LumpedParam', 'LiveSim'), ...
-    fullfile(pwd, 'TOAD_LumpedParam', 'Core'), ...
-    fullfile(pwd, 'TOAD_LumpedParam', 'Fluid Properties'), ...
-    fullfile(pwd, 'TOAD_LumpedParam', 'Helpers')
+localRoot = fileparts(scriptDir);
+
+% Add fallback repo support dirs first, then prepend local Core & LiveSim
+repoRoots = {
+    fullfile(localRoot, '..', '..', '..', 'TOAD_LumpedParam'), ...
+    fullfile(pwd, 'TOAD_LumpedParam')
 };
-for c = 1:numel(candidates)
-    if exist(candidates{c}, 'dir'), addpath(candidates{c}); end
+for r = 1:numel(repoRoots)
+    rp = repoRoots{r};
+    if exist(fullfile(rp, 'Core'), 'dir'),             addpath(fullfile(rp, 'Core')); end
+    if exist(fullfile(rp, 'Fluid Properties'), 'dir'), addpath(fullfile(rp, 'Fluid Properties')); end
+    if exist(fullfile(rp, 'Helpers'), 'dir'),          addpath(fullfile(rp, 'Helpers')); end
+    if exist(fullfile(rp, 'Thermal'), 'dir'),          addpath(fullfile(rp, 'Thermal')); end
+end
+
+localDirs = {
+    fullfile(localRoot, 'Fluid Properties'), ...
+    fullfile(localRoot, 'Thermal'), ...
+    fullfile(localRoot, 'Helpers'), ...
+    fullfile(localRoot, 'Core'), ...
+    scriptDir
+};
+for c = 1:numel(localDirs)
+    if exist(localDirs{c}, 'dir'), addpath(localDirs{c}, '-begin'); end
 end
 
 %% System Initialization
 [System, State] = SKIPPER_StandA();
 psi2Pa = 6894.757;
-P_atm  = System.Env.P_atm;
 
 % Simulation Timing Parameters
 totalTime = 15.0;       % Total duration: 15.0 s
@@ -79,16 +82,9 @@ while t_sim <= totalTime + 1e-9
     cmd_ox_state = valveAngleToState(theta_ox_deg);
     cmd_fu_state = valveAngleToState(theta_fu_deg);
 
-    % Set internal states to commands.
     CmdStates.Valve_OX = cmd_ox_state;
     CmdStates.Valve_FU = cmd_fu_state;
-    CmdStates.IGN      = (ign_cmd > 0);
-
-    % Ignition trigger interface
-    State.Nodes.SKIPPER.SparkActive = (ign_cmd > 0);
-    if ign_cmd == 0 && t_sim >= 10.0
-        State.Nodes.SKIPPER.isLit = false; 
-    end
+    CmdStates.IGN      = double(ign_cmd > 0);
 
     %% Physics Simulation Step
     [State, FlowRates, System] = StepSimulation(State, dt, System, CmdStates);
@@ -137,7 +133,7 @@ while t_sim <= totalTime + 1e-9
     hist_ign(step)       = ign_cmd;
 
     %% Live Console Update
-    if mod(step - 1, 100) == 0 || step == 1 || step == N_steps
+    if mod(step - 1, 500) == 0 || step == 1 || step == N_steps
         of_str = sprintf('%5.2f', OF_val);
         if isnan(OF_val), of_str = '  N/A'; end
         fprintf('  [t = %5.2f s] Pc = %5.1f psi | Tc = %6.1f K | OF = %s | mdot_ox = %5.3f kg/s | mdot_fu = %5.3f kg/s | mdot_noz = %5.3f kg/s | Lit = %d\n', ...
@@ -148,7 +144,7 @@ while t_sim <= totalTime + 1e-9
 end
 
 % Trim arrays to executed steps
-idx_valid = 1:step;
+idx_valid      = 1:step;
 hist_t         = hist_t(idx_valid);
 hist_Pc        = hist_Pc(idx_valid);
 hist_Tc        = hist_Tc(idx_valid);
@@ -168,10 +164,18 @@ hist_cmd_fu    = hist_cmd_fu(idx_valid);
 hist_theta_ox  = hist_theta_ox(idx_valid);
 hist_theta_fu  = hist_theta_fu(idx_valid);
 hist_ign       = hist_ign(idx_valid);
+
+idx_ss = (hist_t >= 7.0) & (hist_t <= 9.5);
 fprintf('\nSimulation completed (%d steps).\n', step);
+fprintf('Steady Burn (7.0-9.5 s): Pc = %.2f psi | OF = %.3f | mdot_ox = %.4f kg/s | mdot_fu = %.4f kg/s | Regen dP = %.2f psi\n', ...
+    mean(hist_Pc(idx_ss)), mean(hist_OF(idx_ss)), ...
+    mean(hist_mdot_ox(idx_ss)), mean(hist_mdot_fu(idx_ss)), ...
+    mean(hist_P_fu_reg(idx_ss) - hist_P_fu_man(idx_ss)));
 
 %% Multi-Panel Diagnostic Plotting
-fig = figure('Color', 'w', 'Position', [60, 60, 1400, 920], 'Visible', 'on');
+figVis = 'off';
+if usejava('desktop'), figVis = 'on'; end
+fig = figure('Color', 'w', 'Position', [60, 60, 1400, 920], 'Visible', figVis);
 
 % --- Subplot 1: Chamber Pressure Pc vs. Time ---
 subplot(3, 2, 1);
@@ -259,6 +263,7 @@ title('Chamber Gas Temperature Evolution', 'FontSize', 11, 'FontWeight', 'bold')
 subplot(3, 2, 6);
 yyaxis left;
 plot(hist_t, hist_OF, 'Color', [0.1, 0.6, 0.2], 'LineWidth', 2.0); hold on;
+yline(1.20, 'k--', 'LineWidth', 1.0);
 ylabel('Mixture Ratio (O/F)', 'FontSize', 9, 'FontWeight', 'bold');
 ylim([0, 3.5]);
 
@@ -274,28 +279,32 @@ grid on; box on;
 xlim([0, totalTime]);
 xlabel('Time (s)', 'FontSize', 9, 'FontWeight', 'bold');
 title('Mixture Ratio (O/F) & Valve Actuation Interface', 'FontSize', 11, 'FontWeight', 'bold');
-legend('O/F Ratio', 'Target O/F', 'Valve\_OX Cmd', 'Valve\_FU Cmd', 'Location', 'northeast', 'FontSize', 8);
+legend('O/F Ratio', 'Target O/F (1.20)', 'Valve\_OX Cmd', 'Valve\_FU Cmd', 'Location', 'northeast', 'FontSize', 8);
 
 sgtitle('SKIPPER Test Stand A - Universal 15.0 s Hot-Fire Dynamic Response', 'FontSize', 14, 'FontWeight', 'bold');
+
+if strcmp(figVis, 'off')
+    close(fig);
+end
 
 %% ======================================================================
 %% Modular Valve Actuation & Controller Interface
 %% ======================================================================
 
-function [theta_ox_deg, theta_fu_deg, ign_cmd] = ActuatorController(t_sim, State)
-
+function [theta_ox_deg, theta_fu_deg, ign_cmd] = ActuatorController(t_sim, ~)
     if t_sim >= 5.0 && t_sim < 10.0
         % Phase 2: Hot-Fire Burn (5.0s to 10.0s)
-        % Tuned to match: Pc = 250 psi, OF = 1.20, and Regen dP = 155 psi
-        theta_ox_deg = 13.62; % Commanded angle for OX valve [deg]
-        theta_fu_deg = 20.03; % Commanded angle for FU valve [deg]
+        % Tuned for cstar = 1299 m/s, A_t = 1.2810e-3 m^2, Cd = 0.95:
+        %   Pc = 250.0 psi, O/F = 1.20, mdot = 0.880 / 0.735 kg/s, Regen dP = 155.7 psi
+        theta_ox_deg = 31.35; % Commanded angle for OX valve [deg] (Cv = 0.871 on MaxCv = 2.5)
+        theta_fu_deg = 47.32; % Commanded angle for FU valve [deg] (Cv = 1.314 on MaxCv = 2.5)
         ign_cmd      = 1;     % Energize igniter / enable combustion
     else
         % Phase 1 (0.0s to 5.0s): Cold Dwell
         % Phase 3 (10.0s to 15.0s): Cutoff Dwell
-        theta_ox_deg = 0.0;  % Fully closed (0 deg)
-        theta_fu_deg = 0.0;  % Fully closed (0 deg)
-        ign_cmd      = 0;    % Cutoff / de-energize
+        theta_ox_deg = 0.0;   % Fully closed (0 deg)
+        theta_fu_deg = 0.0;   % Fully closed (0 deg)
+        ign_cmd      = 0;     % Cutoff / de-energize
     end
 end
 

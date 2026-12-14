@@ -36,9 +36,14 @@ function [mdot, isChoked, flowDir, Qdot] = CalculateLinkFlow(Link, P_up, P_down,
     % Extract link classification flags
     linkTypes = lower({Link.Type});
     isThermal   = strcmp(linkTypes, 'thermal')';
+    isSignal    = strcmp(linkTypes, 'signal')';
     isRegulator = strcmp(linkTypes, 'regulator')';
     isCheck     = strcmp(linkTypes, 'check')';
     isPipe      = strcmp(linkTypes, 'pipe')';
+
+    if any(isSignal)
+        flowDir(isSignal) = 0.0;
+    end
 
     %% 1. Handle Thermal Links (Qdot = G * (T_up - T_down), mdot = 0)
     if any(isThermal)
@@ -60,7 +65,7 @@ function [mdot, isChoked, flowDir, Qdot] = CalculateLinkFlow(Link, P_up, P_down,
         Qdot(thIdx) = G_vec .* (T_up_th - T_down_th);
     end
 
-    fluidIdx = find(~isThermal);
+    fluidIdx = find(~isThermal & ~isSignal);
     if isempty(fluidIdx)
         return;
     end
