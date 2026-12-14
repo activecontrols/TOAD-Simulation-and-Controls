@@ -2,6 +2,13 @@ function [VRE, T, f] = VRECalc(throttle, G_RMAX, kGrom, bGrom, Kg2, lowEnd, high
     % Samples: Focus only on the relevant spectrum
     Num = 500; 
     f = logspace(log10(10), log10(2500), Num); % 10 Hz to 2500 Hz
+
+    % Guard against zero or sub-underflow throttle (prevents GrmsIN^2 -> 0 -> 0*Inf = NaN)
+    if throttle <= 1e-6
+        VRE = 0;
+        T = zeros(size(f));
+        return;
+    end
     
     % Tuned parameters based on general launch vehicle data
     % lowEnd is start of the plateau (typical for GEVS/SpaceX)
@@ -34,9 +41,4 @@ function [VRE, T, f] = VRECalc(throttle, G_RMAX, kGrom, bGrom, Kg2, lowEnd, high
     
     % VRE Induced bias
     VRE = Kg2 * GrmsIMU^2 * pi / 180;
-    if throttle <= 0
-        VRE = 0;
-        T = zeros(size(f));
-        return;
-    end
 end
