@@ -3,11 +3,11 @@ function genTables(I_sp, cstar, A_t, CdA_fu, CdA_ox, K_fu, K_ox)
 g0 = 32.1739;
 warning ('off','all');
 
-f_thrust = linspace(300, 700, 50)
+f_thrust = linspace(300, 700, 50);
 
-mdot = f_thrust / (I_sp) % units kicking my fucking ass again
+mdot = f_thrust / (I_sp); % units kicking my fucking ass again
 
-P_c = cstar/(A_t * g0) .* mdot
+P_c = cstar/(A_t * g0) .* mdot;
 
 table_Pc = [f_thrust;P_c];
 
@@ -48,7 +48,7 @@ while abs(delta_rho_ox(end)) > 10^-5
     delta_rho_ox = rho_ox_old - rho_ox;
 end
 
-p_inj_ox = P_c + (mdot_ox/g0).^2./(2*rho_ox*(CdA_ox)^2)
+p_inj_ox = P_c + (mdot_ox/g0).^2./(2*rho_ox*(CdA_ox)^2);
 
 table_pc_oxinj = [P_c; p_inj_ox];
 writematrix(table_pc_oxinj, "Tables/PcInjOx.csv");
