@@ -1,6 +1,7 @@
 function genTables(I_sp, cstar, A_t, CdA_fu, CdA_ox, K_fu, K_ox)
 
 g0 = 32.1739;
+g0_in = 386.089;
 warning ('off','all');
 
 f_thrust = linspace(300, 700, 50);
@@ -20,8 +21,8 @@ KGM3_TO_LBIN3 = 3.61273e-5;
 PSI_TO_PA = 6894.7;
 ipa_temp = 293.17; %%linspace(290,400, 50);
 lox_temp =  90.17; %%linspace(90,150,50);
-P_inj_ox = P_c * 2.28571428571 / 0.4535924 - 78.57 / 0.4535924; %% basic linear interpolation first guess
-P_inj_fu = P_c * 1.64204545455 / 0.4535924 - 47.20 / 0.4535924; %% basic linear interpolation
+P_inj_ox = P_c * 2.28571428571 - 78.57; %% basic linear interpolation first guess
+P_inj_fu = P_c * 1.64204545455 - 47.20; %% basic linear interpolation
 
 delta_rho_ox = 10^10;
 delta_rho_fu = 10^10;
@@ -32,7 +33,7 @@ rho_fu = FastFluidProps("IPA", 'From_P_T', P_inj_fu * PSI_TO_PA, ipa_temp).rho *
 while abs(delta_rho_fu(end)) > 10^-5
     rho_fu_old = rho_fu;
     rho_fu;
-    inj_fu = P_c + (mdot_fu/g0).^2./(2*rho_fu*(CdA_fu)^2);
+    inj_fu = P_c + (mdot_fu).^2./(2*rho_fu*(CdA_fu)^2 * g0_in);
 
     rho_fu = FastFluidProps("IPA", 'From_P_T', inj_fu * PSI_TO_PA, ipa_temp).rho * KGM3_TO_LBIN3;
 
@@ -42,19 +43,19 @@ end
 while abs(delta_rho_ox(end)) > 10^-5
     rho_ox_old = rho_ox;
 
-    inj_ox = P_c + (mdot_ox/g0).^2./(2*rho_ox*(CdA_ox)^2);
+    inj_ox = P_c + (mdot_ox).^2./(2*rho_ox*(CdA_ox)^2 * g0_in);
 
     rho_ox = FastFluidProps("Oxygen", 'From_P_T', inj_ox * PSI_TO_PA, lox_temp).rho * KGM3_TO_LBIN3;
     delta_rho_ox = rho_ox_old - rho_ox;
 end
 
-p_inj_ox = P_c + (mdot_ox/g0).^2./(2*rho_ox*(CdA_ox)^2);
+p_inj_ox = P_c + (mdot_ox).^2./(2*rho_ox*(CdA_ox)^2 * g0_in);
 
 table_pc_oxinj = [P_c; p_inj_ox];
 writematrix(table_pc_oxinj, "Tables/PcInjOx.csv");
 
 P_c;
-p_inj_fu = P_c + (mdot_fu/g0).^2./(2*rho_fu*(CdA_fu)^2);
+p_inj_fu = P_c + (mdot_fu).^2./(2*rho_fu*(CdA_fu)^2 * g0_in);
 
 table_oxinj_fuinj = [p_inj_ox; p_inj_fu];
 writematrix(table_oxinj_fuinj, "Tables/InjOxFu.csv");
