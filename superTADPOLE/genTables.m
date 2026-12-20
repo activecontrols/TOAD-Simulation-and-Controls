@@ -1,5 +1,6 @@
-function genTables(I_sp, cstar, A_t,  g0, CdA_fu, CdA_ox, K_fu, K_ox)
+function genTables(I_sp, cstar, A_t, CdA_fu, CdA_ox, K_fu, K_ox)
 
+g0 = 32.1739;
 warning ('off','all');
 
 f_thrust = linspace(300, 700, 50)
