@@ -2,6 +2,7 @@ clear slBus1
 addpath('Fluids\');
 addpath('Thrust\');
 addpath('Valves\');
+addpath('Lumped Parameter Model\');
 
 
 % *************************************************************************

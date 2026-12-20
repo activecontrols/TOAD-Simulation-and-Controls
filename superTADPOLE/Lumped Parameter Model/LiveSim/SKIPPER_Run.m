@@ -10,6 +10,7 @@
 % multi-panel diagnostics figure to sandbox/experiments/SKIPPER_Run_Results.png.
 
 clear; clc; close all;
+clear SKIPPER_Run;
 fprintf('SKIPPER Hotfire Sim');
 
 %% Path Management
@@ -20,7 +21,7 @@ candidates = {
     fullfile(scriptDir, '..', 'Thermal'), ...
     fullfile(scriptDir, '..', 'Helpers'), ...
     fullfile(scriptDir, '..', 'Config'), ...
-    fullfile(scriptDir, '..', 'Fluid Properties'), ...
+    fullfile(scriptDir, '..' ,'Fluid Properties'), ...
     fullfile(pwd, 'sandbox', 'experiments', 'LiveSim'), ...
     fullfile(pwd, 'sandbox', 'experiments', 'Core'), ...
     fullfile(pwd, 'sandbox', 'experiments', 'Thermal'), ...
@@ -29,7 +30,8 @@ candidates = {
     fullfile(pwd, 'TOAD_LumpedParam', 'LiveSim'), ...
     fullfile(pwd, 'TOAD_LumpedParam', 'Core'), ...
     fullfile(pwd, 'TOAD_LumpedParam', 'Fluid Properties'), ...
-    fullfile(pwd, 'TOAD_LumpedParam', 'Helpers')
+    fullfile(pwd, 'TOAD_LumpedParam', 'Helpers') ...
+    fullfile(pwd, 'superTADPOLE','Tables')
 };
 for c = 1:numel(candidates)
     if exist(candidates{c}, 'dir'), addpath(candidates{c}); end
@@ -71,11 +73,23 @@ t_sim = 0.0;
 step  = 0;
 CmdStates = System.Link.State;
 
+toad_tables = struct();
+toad_tables.thrust_pc = readmatrix("/Tables/ThrustToPc.csv", "NumHeaderLines", 0, "Delimiter", ",");
+toad_tables.pc_injox = readmatrix("/Tables/PcInjOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
+toad_tables.injox_injfu = readmatrix("/Tables/InjOxFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
+toad_tables.injfu_cvfu = readmatrix("/Tables/InjCvFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
+toad_tables.injox_cvox = readmatrix("/Tables/InjCvOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
+toad_tables.cvfu_thetafu = readmatrix("/Tables/CvThetaFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
+toad_tables.cvox_thetaox = readmatrix("/Tables/CvThetaOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
+
 while t_sim <= totalTime + 1e-9
     step = step + 1;
 
     %% Controls Hookup
-    [theta_ox_deg, theta_fu_deg, ign_cmd] = ActuatorController(t_sim, State);
+    thrust_cmd = thrustCommands(t_sim);
+    [theta_ox_deg, ign_cmd] = ActuatorControllerLead(State, thrust_cmd, toad_tables);
+    theta_fu_deg = ActuatorControllerFollow(State, toad_tables, ign_cmd);    
+    
     cmd_ox_state = valveAngleToState(theta_ox_deg);
     cmd_fu_state = valveAngleToState(theta_fu_deg);
 
@@ -83,6 +97,7 @@ while t_sim <= totalTime + 1e-9
     CmdStates.Valve_OX = cmd_ox_state;
     CmdStates.Valve_FU = cmd_fu_state;
     CmdStates.IGN      = (ign_cmd > 0);
+    
 
     % Ignition trigger interface
     State.Nodes.SKIPPER.SparkActive = (ign_cmd > 0);
@@ -98,6 +113,9 @@ while t_sim <= totalTime + 1e-9
     Tc_K         = State.Nodes.SKIPPER.T;
     cstar_val    = State.Nodes.SKIPPER.cstar;
     isLit_val    = double(State.Nodes.SKIPPER.isLit);
+   
+    fu_cv = State.LinkArray(3).Cv;
+    what = State.LinkArray(3).Name;
 
     mdot_ox_val  = max(0.0, FlowRates.Inj_OX);
     mdot_fu_val  = max(0.0, FlowRates.Inj_FU);
@@ -282,23 +300,115 @@ sgtitle('SKIPPER Test Stand A - Universal 15.0 s Hot-Fire Dynamic Response', 'Fo
 %% Modular Valve Actuation & Controller Interface
 %% ======================================================================
 
-function [theta_ox_deg, theta_fu_deg, ign_cmd] = ActuatorController(t_sim, State)
+function [theta_ox_deg, ign_cmd] = ActuatorControllerLead(State, thrust_cmd, Tables)
+persistent ox_err_int;
+persistent ox_err_prior;
 
-    if t_sim >= 5.0 && t_sim < 10.0
+psi2Pa = 6894.757; % Blowing up the PSI to Pa prop bs with my brain actually
+
+if isempty(ox_err_int)
+    ox_err_int = 0;
+    ox_err_prior = 0;
+end
+
+if thrust_cmd > 0
         % Phase 2: Hot-Fire Burn (5.0s to 10.0s)
         % Tuned to match: Pc = 250 psi, OF = 1.20, and Regen dP = 155 psi
-        theta_ox_deg = 13.62; % Commanded angle for OX valve [deg]
-        theta_fu_deg = 20.03; % Commanded angle for FU valve [deg]
+        
+        T_vector = real(Tables.thrust_pc(1,:));
+        Pc_vector = real(Tables.thrust_pc(2,:));
+        pc_cmd = interpVec(T_vector, Pc_vector, thrust_cmd);
+        
+        InjOx_vector = real(Tables.pc_injox(2,:));
+        injOx_cmd = interpVec(Pc_vector, InjOx_vector, pc_cmd);
+        
+        CvOx_vector = real(Tables.injox_cvox(2,:));
+        cvOx_cmd = interpVec(InjOx_vector, CvOx_vector, injOx_cmd);
+
+        ThetaOx_vector = real(Tables.cvox_thetaox(2,:));
+        theta_ox_deg = interpVec(CvOx_vector, ThetaOx_vector, cvOx_cmd);
+
+        K_I =     0;%0.00005; % Integral gain
+        K_P =     0;%0.0002; % Proportional gain   
+
+        ox_err_prior = injOx_cmd - State.Nodes.OX_Manifold.P / psi2Pa; 
+        ox_err_int = ox_err_int + ox_err_prior;
+
+        theta_ox_deg = theta_ox_deg + ox_err_prior * K_P + ox_err_int * K_I;
+
+        theta_ox_deg = min(90.0, max(0.0, theta_ox_deg));
+        State.LinkStates.Valve_OX;
+        
+
         ign_cmd      = 1;     % Energize igniter / enable combustion
     else
         % Phase 1 (0.0s to 5.0s): Cold Dwell
         % Phase 3 (10.0s to 15.0s): Cutoff Dwell
         theta_ox_deg = 0.0;  % Fully closed (0 deg)
-        theta_fu_deg = 0.0;  % Fully closed (0 deg)
         ign_cmd      = 0;    % Cutoff / de-energize
     end
 end
 
+function theta_fu_deg = ActuatorControllerFollow(State, Tables, ign_cmd)
+persistent fu_err_int;
+persistent fu_err_prior;
+
+if isempty(fu_err_int)
+    fu_err_int = 0;
+    fu_err_prior = 0;
+end
+psi2Pa = 6894.757; % Blowing up the PSI to Pa prop bs with my brain actually
+
+if ign_cmd
+    
+    InjOx_vector = real(Tables.injox_injfu(1,:));
+    InjFu_vector = real(Tables.injox_injfu(2,:));
+
+    p_inj = State.Nodes.OX_Manifold.P / psi2Pa;
+
+    injFu_cmd = interpVec(InjOx_vector, InjFu_vector, p_inj);
+
+    CvFu_vector = real(Tables.injfu_cvfu(2,:));
+    cvFu_cmd = interpVec(InjFu_vector, CvFu_vector, injFu_cmd);
+
+    ThetaFu_vector = real(Tables.cvfu_thetafu(2,:));
+    theta_fu_deg = interpVec(CvFu_vector, ThetaFu_vector, cvFu_cmd);
+
+    K_I =     0;%0.00005; % Integral gain
+    K_P =     0;%0.0002; % Proportional gain
+
+    fu_err_prior = injFu_cmd - State.Nodes.FU_Manifold.P / psi2Pa;
+    fu_err_int = fu_err_int + fu_err_prior;
+
+    theta_fu_deg = theta_fu_deg + fu_err_prior * K_P + fu_err_int * K_I;
+    theta_fu_deg = min(90, max(0, theta_fu_deg));
+    State.LinkStates.Valve_FU;
+else
+    theta_fu_deg = 0.0; % Fully closed (0 deg)
+end
+
+
+end
+
 function valve_state = valveAngleToState(angle_deg)
     valve_state = max(0.0, min(1.0, angle_deg / 90.0));
+end
+
+function thrust_commanded = thrustCommands(t_sim)
+     if t_sim >= 5.0 && t_sim < 10.0
+        thrust_commanded = 400;
+     else
+        thrust_commanded = 0;
+     end
+end
+
+function output = interpVec(inp_vec, output_vec, input)
+    if input >= inp_vec(end)
+        output = output_vec(end);
+    elseif input <= inp_vec(1) || input == 1/0
+        output = output_vec(1);
+    else
+        output = interp1(inp_vec, output_vec, input);
+    end
+
 end
