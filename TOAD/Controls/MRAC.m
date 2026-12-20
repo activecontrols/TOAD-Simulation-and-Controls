@@ -18,4 +18,6 @@ u = K_r * ref_input + K_x * x_est;
 A_m = A - B * k_x;
 
 B_m = B * k_r;
+
+%% lol
 end
