@@ -1,4 +1,4 @@
-function [System, InitialState] = SKIPPER_StandA()
+function [System, InitialState, Links] = SKIPPER_StandA()
 %% SKIPPER_StandA.m: Test Stand A Fluid Topology for SKIPPER Hot-Fire
 % Fixed 550 psi supply LOX and IPA run tanks feeding SKIPPER combustor node
 % via variable throttle valves, line drop orifices, and injector orifices.

@@ -30,7 +30,7 @@ function [Node_new, mdot_nozzle, isLit] = SKIPPER_Model(Node, Inflow, Nozzle, dt
     mdot_prop = mdot_ox + mdot_fu;
 
     A_t = 1.2810e-3;
-    Cd = 0.95;
+    Cd = 1.0;
     P_back = 101325.0;
 
     % 1st order for dynamics

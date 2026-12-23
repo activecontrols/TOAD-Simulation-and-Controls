@@ -27,7 +27,7 @@ CdA_FU = 0.0516;
  % Nair I need effective values from GFSSP here
 CdA_OX_Line = .1;
 CdA_FU_Line = .1;
-CdA_Regen = 0.02667;
+CdA_Regen = 0.02772;
 
 % Define number of points for the tables
 N = 25;
@@ -48,7 +48,7 @@ mdotFU = 1 / (1 + OF) * mdotVec;
 
 %% Calculate OX Injector Pressure
 % Oxygen density assumed isothermal for now since TCs are unreliable.
-rho_OX = FluidProperties('Oxygen', 'From_P_T', PcVec * 6894.757, 100).rho;
+rho_OX = FluidProperties('Oxygen', 'From_P_T', PcVec * 6894.757, 90.17).rho;
 rho_OX = rho_OX ./ 27680;
 P_OX_Inj = PcVec + mdot_OX.^2 ./ (2 .* rho_OX .* (CdA_OX).^2 .* 12 * g0);
 
