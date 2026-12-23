@@ -21,7 +21,7 @@ function [Node_new, mdot_nozzle, isLit] = SKIPPER_Model(Node, Inflow, Nozzle, dt
     Tc_hot    = 2900.0; % [K]
     gamma_hot = 1.21;   % Specific heat ratio
     R_hot     = 370.0;  % [J/(kg*K)]
-    tau       = 0.05;   % [s]
+    tau       = 0.02;   % [s]
 
    
     %% Sum incoming massflows

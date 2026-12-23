@@ -296,7 +296,7 @@ sgtitle('SKIPPER Test Stand A - Universal 15.0 s Hot-Fire Dynamic Response', 'Fo
 %% Thrust Curve setup
 function thrust_commanded = thrustCommands(t_sim)
      if t_sim >= 2.0 && t_sim < 10.0
-        thrust_commanded = 660;
+        thrust_commanded = 450 + sin((t_sim - 2) * pi) * 100;
      else
         thrust_commanded = 0;
      end
