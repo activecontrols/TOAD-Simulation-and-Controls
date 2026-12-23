@@ -73,22 +73,22 @@ t_sim = 0.0;
 step  = 0;
 CmdStates = System.Link.State;
 
-toad_tables = struct();
-toad_tables.thrust_pc = readmatrix("/Tables/ThrustToPc.csv", "NumHeaderLines", 0, "Delimiter", ",");
-toad_tables.pc_injox = readmatrix("/Tables/PcInjOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
-toad_tables.injox_injfu = readmatrix("/Tables/InjOxFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
-toad_tables.injfu_cvfu = readmatrix("/Tables/InjCvFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
-toad_tables.injox_cvox = readmatrix("/Tables/InjCvOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
-toad_tables.cvfu_thetafu = readmatrix("/Tables/CvThetaFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
-toad_tables.cvox_thetaox = readmatrix("/Tables/CvThetaOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
+% Load in Throttle Tables
+SKIPPER_Tables = struct();
+SKIPPER_Tables.thrust_pc = readmatrix("/Tables/ThrustToPc.csv", "NumHeaderLines", 0, "Delimiter", ",");
+SKIPPER_Tables.pc_injox = readmatrix("/Tables/PcInjOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
+SKIPPER_Tables.injox_injfu = readmatrix("/Tables/InjOxFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
+SKIPPER_Tables.injfu_cvfu = readmatrix("/Tables/InjCvFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
+SKIPPER_Tables.injox_cvox = readmatrix("/Tables/InjCvOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
+SKIPPER_Tables.cvfu_thetafu = readmatrix("/Tables/CvThetaFu.csv", "NumHeaderLines", 0, "Delimiter", ",");
+SKIPPER_Tables.cvox_thetaox = readmatrix("/Tables/CvThetaOx.csv", "NumHeaderLines", 0, "Delimiter", ",");
 
 while t_sim <= totalTime + 1e-9
     step = step + 1;
 
     %% Controls Hookup
     thrust_cmd = thrustCommands(t_sim);
-    [theta_ox_deg, ign_cmd] = ActuatorControllerLead(State, thrust_cmd, toad_tables);
-    theta_fu_deg = ActuatorControllerFollow(State, toad_tables, ign_cmd);    
+    [OX_Cv, FU_Cv] = ValveController(State, thrust_cmd, SKIPPER_Tables);   
     
     cmd_ox_state = valveAngleToState(theta_ox_deg);
     cmd_fu_state = valveAngleToState(theta_fu_deg);

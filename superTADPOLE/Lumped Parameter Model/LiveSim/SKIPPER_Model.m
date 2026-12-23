@@ -33,9 +33,7 @@ function [Node_new, mdot_nozzle, isLit] = SKIPPER_Model(Node, Inflow, Nozzle, dt
     Cd = 0.95;
     P_back = 101325.0;
 
-    % =========================================================================
-    % 4. FIRST-ORDER LAG DYNAMICS & STATE UPDATE
-    % =========================================================================
+    % 1st order for dynamics
     V_ch = 0.001302;
     if isfield(Node, 'V') && Node.V > 0, V_ch = Node.V; end
     P_curr = P_back;
@@ -50,7 +48,6 @@ function [Node_new, mdot_nozzle, isLit] = SKIPPER_Model(Node, Inflow, Nozzle, dt
         cv_gas = R_gas / (gamma - 1.0);
         T_new  = Tc;
 
-        % Analytical rocket chamber pressure: P_c = (mdot_prop * cstar) / (A_t * Cd)
         Pc_ss = max(P_back, (mdot_prop * cstar) / (A_t * Cd));
         decay = exp(-dt / tau);
         P_new = P_curr * decay + Pc_ss * (1.0 - decay);
@@ -67,9 +64,7 @@ function [Node_new, mdot_nozzle, isLit] = SKIPPER_Model(Node, Inflow, Nozzle, dt
     end
     P_new = max(P_new, P_back);
 
-    % =========================================================================
-    % 6. CHOKED & UNCHOKED NOZZLE MASS FLOW
-    % =========================================================================
+    % Massflow for both unchoked and choked
     PR = P_back / P_new;
     PR_crit = (2.0 / (gamma + 1.0))^(gamma / (gamma - 1.0));
 
@@ -84,9 +79,7 @@ function [Node_new, mdot_nozzle, isLit] = SKIPPER_Model(Node, Inflow, Nozzle, dt
                       (gamma / (gamma - 1.0)) * max(0.0, PR^(2.0 / gamma) - PR^((gamma + 1.0) / gamma)));
     end
 
-    % =========================================================================
-    % 7. THERMODYNAMIC STATE CLOSING
-    % =========================================================================
+    % Thermo State Closure
     rho_new = P_new / (R_gas * T_new);
     m_new   = rho_new * V_ch;
     u_new   = cv_gas * T_new;
