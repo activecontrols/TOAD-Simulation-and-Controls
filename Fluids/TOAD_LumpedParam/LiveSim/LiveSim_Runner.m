@@ -51,7 +51,7 @@ function LiveSim_Runner(varargin)
     rgN201Idx = find(strcmp({System.LinkArray.Name}, 'GSE_RG_N2_01'), 1);
 
     %% --- 3. Setup Zero-Toolbox Java UDP Sockets ---
-    fprintf('Configuring UDP Sockets (Telemetry: 9000 [148B], Commands: 9001)...\n');
+    fprintf('Configuring UDP Sockets (Telemetry: 9000 [164B], Commands: 9001)...\n');
     sendSocket = [];
     sendPkt    = [];
     cmdChannel = [];
@@ -61,7 +61,7 @@ function LiveSim_Runner(varargin)
         sendSocket = java.net.DatagramSocket();
         destAddr   = java.net.InetAddress.getByName('127.0.0.1');
         destPort   = 9000;
-        sendPkt    = java.net.DatagramPacket(zeros(1, 148, 'int8'), 148, destAddr, destPort);
+        sendPkt    = java.net.DatagramPacket(zeros(1, 164, 'int8'), 164, destAddr, destPort);
     catch ME
         warning('LiveSim_Runner:SocketInit', 'Could not open telemetry socket: %s', ME.message);
     end
@@ -71,7 +71,7 @@ function LiveSim_Runner(varargin)
         cmdChannel.configureBlocking(false);
         cmdChannel.socket().setReuseAddress(true);
         cmdChannel.socket().bind(java.net.InetSocketAddress('127.0.0.1', 9001));
-        cmdBuf = java.nio.ByteBuffer.allocate(64);
+        cmdBuf = java.nio.ByteBuffer.allocate(2048);
         fprintf('Command receiver listening on UDP 127.0.0.1:9001 (non-blocking NIO channel).\n');
     catch ME
         warning('LiveSim_Runner:CmdBind', 'Could not bind UDP port 9001 (%s). Running in broadcast-only mode.', ME.message);
@@ -80,11 +80,12 @@ function LiveSim_Runner(varargin)
     % Cleanup sockets reliably on exit / Ctrl+C
     cleanupObj = onCleanup(@() cleanupSockets(sendSocket, cmdChannel));
 
-    % Initial Link States: pass only commanded valves in LinkStates
-    LinkStates = struct();
+    % Initial Link States & Autosequencer State
+    LinkStates = struct('BV_O2_04', 0.0, 'BV_FU_04', 0.0);
     if opts.ExternalIGN
         LinkStates.IGN = 0.0;
     end
+    SeqState = AutosequenceParser('init');
 
     if isinf(opts.MaxSteps)
         fprintf('Ready! Starting 100 Hz Real-Time Execution Loop. Press Ctrl+C to stop.\n');
@@ -102,7 +103,7 @@ function LiveSim_Runner(varargin)
         while stepCount < opts.MaxSteps
             stepCount = stepCount + 1;
 
-            %% A. Non-blocking Receive: Drain UI Valve Commands
+            %% A. Non-blocking Receive: Drain UI Valve & Autoseq Commands
             if ~isempty(cmdChannel)
                 while true
                     cmdBuf.clear();
@@ -112,11 +113,25 @@ function LiveSim_Runner(varargin)
                     end
                     cmdBuf.flip();
                     nRem = cmdBuf.remaining();
-                    if nRem == 12 || nRem == 16
-                        rawBytes = zeros(1, nRem, 'int8');
-                        for b = 1:nRem
-                            rawBytes(b) = cmdBuf.get();
+                    if nRem <= 0
+                        continue;
+                    end
+
+                    rawBytes = zeros(1, nRem, 'int8');
+                    for b = 1:nRem
+                        rawBytes(b) = cmdBuf.get();
+                    end
+                    rawU8 = typecast(rawBytes, 'uint8');
+
+                    % Check for Autoseq framed packet (magic = 0xA55A)
+                    if nRem >= 8 && typecast(rawU8(1:2), 'uint16') == uint16(hex2dec('A55A'))
+                        msgType = rawU8(3);
+                        if msgType == 1
+                            [SeqState, ~] = AutosequenceParser('load', SeqState, rawU8);
+                        elseif msgType == 2
+                            SeqState = AutosequenceParser('ctrl', SeqState, rawU8);
                         end
+                    elseif (nRem == 12 || nRem == 16) && ~AutosequenceParser('is_locked', SeqState)
                         cmdMask = typecast(rawBytes(1:4), 'uint32');
                         oxThrt  = typecast(rawBytes(5:8), 'single');
                         fuThrt  = typecast(rawBytes(9:12), 'single');
@@ -136,13 +151,20 @@ function LiveSim_Runner(varargin)
                 end
             end
 
-            %% B. Step Physics Simulation
+            %% B. Tick Onboard Autosequencer (100 Hz) & Step Physics
+            if AutosequenceParser('is_locked', SeqState)
+                sensorVec = extractSensorVector(State, System, psi2Pa, rgN201Idx);
+                [SeqState, LinkStates] = AutosequenceParser('tick', SeqState, dt, sensorVec, LinkStates, System);
+            elseif ~opts.ExternalIGN && isfield(LinkStates, 'IGN')
+                LinkStates = rmfield(LinkStates, 'IGN');
+            end
+
             [State, ~, System] = StepSimulation(State, dt, System, LinkStates);
             tNext = tNext + dt;
 
-            %% C. Pack 144-byte Combined EC (100B) + GSE (44B) Telemetry Packet
+            %% C. Pack 164-byte Combined EC (100B) + GSE (48B) + Autoseq (16B) Telemetry Packet
             if ~isempty(sendSocket) && mod(stepCount, telemStride) == 0
-                pktBytes = assembleTelemetryPacket(State, System, stepCount, psi2Pa, rgN201Idx);
+                pktBytes = assembleTelemetryPacket(State, System, SeqState, stepCount, psi2Pa, rgN201Idx);
                 sendPkt.setData(typecast(pktBytes, 'int8'));
                 sendSocket.send(sendPkt);
             end
@@ -255,57 +277,70 @@ function checkAndCompileMEX(coreDir, force)
 end
 
 %% =========================================================================
-%% --- HELPER: Assemble 144-Byte Combined EC (100B) + GSE (44B) Packet ---
+%% --- HELPER: Extract 32-Channel Sensor Vector (Matches FlightHistoryChannels[]) ---
 %% =========================================================================
-function pktBytes = assembleTelemetryPacket(State, System, stepCount, psi2Pa, rgN201Idx)
-    % --- Part 1: ec_telemetry_t (100 bytes, canonical ec_sensors.h order) ---
-    % Header (4 bytes): crc_errors = 0, sequence counter in padding[0]
-    hdr = uint8([0, mod(stepCount, 256), 0, 0]);
-
-    % Pressures (12 floats, 48 bytes) matching firmware/lib/hardware_mapping/ec_sensors.h:
-    %   1: PT_N2_01_tank              7: PT_O2_04_venturi_throat
-    %   2: PT_N2_02_reg               8: PT_FU_01_tank
-    %   3: PT_N2_03_service           9: PT_FU_02_inj
-    %   4: PT_O2_01_tank             10: PT_FU_03_chamber
-    %   5: PT_O2_02_inj              11: PT_FU_04_igniter
-    %   6: PT_O2_03_venturi_upstream 12: PT_FU_05_venturi_upstream
-    pt_vals = single(zeros(1, 12));
-    pt_vals(1)  = single(State.Nodes.TK_N2.P / psi2Pa);
-    pt_vals(2)  = single(State.Nodes.Inter_N2_Reg.P / psi2Pa);
-    pt_vals(3)  = single(State.Nodes.Purge_Manifold.P / psi2Pa);
-    pt_vals(4)  = single(State.Nodes.TK_O2_01.P / psi2Pa);
-    pt_vals(5)  = single(State.Nodes.OX_Manifold.P / psi2Pa);
-    pt_vals(6)  = single(State.Nodes.Inter_OX.P / psi2Pa);
-    pt_vals(7)  = single(0.0);
-    pt_vals(8)  = single(State.Nodes.TK_FU_01.P / psi2Pa);
-    pt_vals(9)  = single(State.Nodes.FU_Manifold.P / psi2Pa);
-    pt_vals(10) = single(State.Nodes.SKIPPER.P / psi2Pa);
-    pt_vals(11) = single(State.Nodes.DART_Chamber.P / psi2Pa);
-    pt_vals(12) = single(State.Nodes.Inter_FU.P / psi2Pa);
-
-    % Temperatures (6 floats, 24 bytes) matching ec_sensors.h:
-    %   1: TC_N2_01_tank, 2: TC_O2_01_tank, 3: TC_FU_01_inj, 4: TC_O2_02_inj, 5: SKIPPER
-    tc_vals = single(zeros(1, 6));
-    tc_vals(1) = single(State.Nodes.TK_N2.T);
-    tc_vals(2) = single(State.Nodes.TK_O2_01.Liquid.T);
-    tc_vals(3) = single(State.Nodes.FU_Manifold.T);
-    tc_vals(4) = single(State.Nodes.OX_Manifold.T);
-    tc_vals(5) = single(State.Nodes.SKIPPER.T);
-
-    % Valve State Mask (1 uint32, 4 bytes; bits 0..15 EC, bit 17 isLit/IGN)
-    vMask = buildVehicleValveMask(System, State);
-
-    % Throttle Angles (2 floats, 8 bytes, degrees [0..90])
+function sensorVec = extractSensorVector(State, System, psi2Pa, rgN201Idx)
+    sensorVec = zeros(1, 32);
+    % 1..12: EC PTs (0..11 in FlightHistoryChannels)
+    sensorVec(1)  = State.Nodes.TK_N2.P / psi2Pa;
+    sensorVec(2)  = State.Nodes.Inter_N2_Reg.P / psi2Pa;
+    sensorVec(3)  = State.Nodes.Purge_Manifold.P / psi2Pa;
+    sensorVec(4)  = State.Nodes.TK_O2_01.P / psi2Pa;
+    sensorVec(5)  = State.Nodes.OX_Manifold.P / psi2Pa;
+    sensorVec(6)  = State.Nodes.Inter_OX.P / psi2Pa;
+    sensorVec(7)  = 0.0;
+    sensorVec(8)  = State.Nodes.TK_FU_01.P / psi2Pa;
+    sensorVec(9)  = State.Nodes.FU_Manifold.P / psi2Pa;
+    sensorVec(10) = State.Nodes.SKIPPER.P / psi2Pa;
+    sensorVec(11) = State.Nodes.DART_Chamber.P / psi2Pa;
+    sensorVec(12) = State.Nodes.Inter_FU.P / psi2Pa;
+    % 13..16: EC TCs (12..15 in FlightHistoryChannels)
+    sensorVec(13) = State.Nodes.TK_N2.T;
+    sensorVec(14) = State.Nodes.TK_O2_01.Liquid.T;
+    sensorVec(15) = State.Nodes.FU_Manifold.T;
+    sensorVec(16) = State.Nodes.OX_Manifold.T;
+    % 17..21: EC throttle angles [deg] & fill fractions (16..20)
     ox_ang = 0.0; fu_ang = 0.0;
     if isfield(System.Links, 'BV_O2_04'), ox_ang = System.Links.BV_O2_04.State; end
     if isfield(System.Links, 'BV_FU_04'), fu_ang = System.Links.BV_FU_04.State; end
-    vAngles = single([ox_ang, fu_ang] * 90.0);
+    sensorVec(17) = ox_ang * 90.0;
+    sensorVec(18) = fu_ang * 90.0;
+    sensorVec(19) = State.Nodes.TK_O2_01.Liquid.V / max(State.Nodes.TK_O2_01.V, 1e-9);
+    sensorVec(20) = State.Nodes.TK_FU_01.Liquid.V / max(State.Nodes.TK_FU_01.V, 1e-9);
+    sensorVec(21) = max(0.0, min(1.0, State.Nodes.TK_N2.P / (4500.0 * psi2Pa)));
+    % 22..28: GSE PTs (21..27)
+    sensorVec(22) = State.Nodes.GSE_N2_RegLine.P / psi2Pa;
+    sensorVec(23) = State.Nodes.GSE_LOX_SupplyLine.P / psi2Pa;
+    sensorVec(24) = State.Nodes.GSE_N2_KBottles.P / psi2Pa;
+    sensorVec(25) = State.Nodes.GSE_Service_Manifold.P / psi2Pa;
+    sensorVec(26) = State.Nodes.GSE_LOX_Dewar.P / psi2Pa;
+    sensorVec(27) = State.Nodes.GSE_N2_FillLine.P / psi2Pa;
+    sensorVec(28) = State.Nodes.GSE_LOX_FillLine.P / psi2Pa;
+    % 29: GSE TC (28)
+    sensorVec(29) = State.Nodes.GSE_LOX_SupplyLine.T;
+    % 30..32: GSE fills & reg setpoint (29..31)
+    sensorVec(30) = max(0.0, min(1.0, State.Nodes.GSE_N2_KBottles.P / (6000.0 * psi2Pa)));
+    sensorVec(31) = State.Nodes.GSE_LOX_Dewar.Liquid.V / max(State.Nodes.GSE_LOX_Dewar.V, 1e-9);
+    if ~isempty(rgN201Idx)
+        sensorVec(32) = State.LinkArray(rgN201Idx).P_set / psi2Pa;
+    else
+        sensorVec(32) = 4500.0;
+    end
+end
 
-    % Fill Levels (3 floats, 12 bytes) matching ec_telemetry_t order: ox, fu, n2
-    v_lox_frac = State.Nodes.TK_O2_01.Liquid.V / max(State.Nodes.TK_O2_01.V, 1e-9);
-    v_fu_frac  = State.Nodes.TK_FU_01.Liquid.V / max(State.Nodes.TK_FU_01.V, 1e-9);
-    v_n2_frac  = max(0.0, min(1.0, State.Nodes.TK_N2.P / (4500.0 * psi2Pa)));
-    fill_levels = single([v_lox_frac, v_fu_frac, v_n2_frac]);
+%% =========================================================================
+%% --- HELPER: Assemble 164-Byte Combined EC (100B) + GSE (48B) + Autoseq (16B) Packet ---
+%% =========================================================================
+function pktBytes = assembleTelemetryPacket(State, System, SeqState, stepCount, psi2Pa, rgN201Idx)
+    sv = extractSensorVector(State, System, psi2Pa, rgN201Idx);
+
+    % --- Part 1: ec_telemetry_t (100 bytes, canonical ec_sensors.h order) ---
+    hdr = uint8([0, mod(stepCount, 256), 0, 0]);
+    pt_vals = single(sv(1:12));
+    tc_vals = single([sv(13:16), State.Nodes.SKIPPER.T, 0.0]);
+    vMask = buildVehicleValveMask(System, State);
+    vAngles = single(sv(17:18));
+    fill_levels = single(sv(19:21));
 
     ecBytes = [ ...
         hdr, ...
@@ -316,26 +351,10 @@ function pktBytes = assembleTelemetryPacket(State, System, stepCount, psi2Pa, rg
         typecast(fill_levels, 'uint8') ];
 
     % --- Part 2: gse_telemetry_t (48 bytes, canonical gse_sensors.h order) ---
-    gse_pts = single(zeros(1, 7));
-    gse_pts(1) = single(State.Nodes.GSE_N2_RegLine.P / psi2Pa);
-    gse_pts(2) = single(State.Nodes.GSE_LOX_SupplyLine.P / psi2Pa);
-    gse_pts(3) = single(State.Nodes.GSE_N2_KBottles.P / psi2Pa);
-    gse_pts(4) = single(State.Nodes.GSE_Service_Manifold.P / psi2Pa);
-    gse_pts(5) = single(State.Nodes.GSE_LOX_Dewar.P / psi2Pa);
-    gse_pts(6) = single(State.Nodes.GSE_N2_FillLine.P / psi2Pa);
-    gse_pts(7) = single(State.Nodes.GSE_LOX_FillLine.P / psi2Pa);
-
-    gse_tc_o2_01 = single(State.Nodes.GSE_LOX_SupplyLine.T);
-
+    gse_pts = single(sv(22:28));
+    gse_tc_o2_01 = single(sv(29));
     gseMask = buildGseValveMask(System);
-
-    kb_fill = max(0.0, min(1.0, State.Nodes.GSE_N2_KBottles.P / (6000.0 * psi2Pa)));
-    dw_fill = State.Nodes.GSE_LOX_Dewar.Liquid.V / max(State.Nodes.GSE_LOX_Dewar.V, 1e-9);
-    reg_set_psi = 4500.0;
-    if ~isempty(rgN201Idx)
-        reg_set_psi = State.LinkArray(rgN201Idx).P_set / psi2Pa;
-    end
-    gseFloats = single([kb_fill, dw_fill, reg_set_psi]);
+    gseFloats = single(sv(30:32));
 
     gseBytes = [ ...
         typecast(gse_pts, 'uint8'), ...
@@ -343,7 +362,10 @@ function pktBytes = assembleTelemetryPacket(State, System, stepCount, psi2Pa, rg
         typecast(gseMask, 'uint8'), ...
         typecast(gseFloats, 'uint8') ];
 
-    pktBytes = [ecBytes, gseBytes];
+    % --- Part 3: autoseq_status_t (16 bytes) ---
+    seqBytes = AutosequenceParser('pack_status', SeqState);
+
+    pktBytes = [ecBytes, gseBytes, seqBytes];
 end
 
 %% =========================================================================
