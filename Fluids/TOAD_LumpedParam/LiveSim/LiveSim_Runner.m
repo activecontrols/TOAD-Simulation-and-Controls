@@ -31,7 +31,8 @@ function LiveSim_Runner(varargin)
 
     % Add TOAD_LumpedParam subdirectories (assumes cwd is TOAD_LumpedParam)
     coreDir = fullfile(pwd, 'Core');
-    addpath(coreDir, fullfile(pwd, 'LiveSim'), fullfile(pwd, 'Fluid Properties'), '-end');
+    addpath(coreDir, fullfile(pwd, 'LiveSim'), fullfile(pwd, 'Fluid Properties'), ...
+        fullfile(pwd, 'Thermal'), fullfile(pwd, 'Helpers'), '-end');
     clear CalculateLinkFlow;
 
     %% --- 1. Check & Conditional C++ MEX Compilation ---
@@ -40,7 +41,6 @@ function LiveSim_Runner(varargin)
     %% --- 2. Initialize System Topology ---
     fprintf('Initializing Flight + LILYPAD GSE System Topology...\n');
     [System, State] = BuildTOADSystem();
-    System.DirectNodeArray = true;
 
     dt = 0.010; % 100 Hz simulation rate
     psi2Pa = 6894.757;

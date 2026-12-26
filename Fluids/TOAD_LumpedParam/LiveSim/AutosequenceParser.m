@@ -35,9 +35,9 @@ end
 
 %% --- State Constants ---
 % States:   0=IDLE, 1=LOADED, 2=ARMED, 3=RUNNING, 4=COMPLETE, 5=ABORTING, 6=ABORTED
-% Opcodes:  0=SET_VALVE, 1=SET_THROTTLE, 2=SET_SPARK, 3=CHECK_COND, 4=WAIT_COND
+% Opcodes:  0=SET_VALVE, 1=SET_THROTTLE, 2=SET_SPARK, 3=CHECK_COND
 % CtrlCmds: 0=DISARM, 1=ARM, 2=START, 3=ABORT, 4=RESET
-% AbortRsn: 0=NONE, 1=OPERATOR, 2=CHECK_FAIL, 3=WAIT_TIMEOUT, 4=REDLINE
+% AbortRsn: 0=NONE, 1=OPERATOR, 2=CHECK_FAIL, 3=REDLINE
 
 function Seq = initSeqState()
     Seq = struct( ...
@@ -50,14 +50,11 @@ function Seq = initSeqState()
         'spark_active',      false, ...
         'loaded_seq_crc',    uint16(0), ...
         'seq_elapsed_s',     0.0, ...
-        'wait_elapsed_s',    0.0, ...
         'abort_elapsed_s',   0.0, ...
         'abort_stage',       uint8(0), ...
         'steps',             struct([]), ...
         'redlines',          struct([]), ...
-        'redline_timers',    zeros(12, 1), ...
-        'ox_ramp',           struct('active', false, 'start_v', 0.0, 'target_v', 0.0, 'dur_s', 0.0, 'el_s', 0.0), ...
-        'fu_ramp',           struct('active', false, 'start_v', 0.0, 'target_v', 0.0, 'dur_s', 0.0, 'el_s', 0.0) );
+        'redline_timers',    zeros(12, 1) );
 end
 
 %% --- Decode MSG_SEQ_UPLOAD Packet ---
@@ -86,7 +83,7 @@ function [Seq, ok] = loadSequencePacket(Seq, rawBytes)
         return;
     end
 
-    expectedLen = 8 + 20 * nSteps + 12 * nRedlines;
+    expectedLen = 8 + 12 * nSteps + 12 * nRedlines;
     if numel(raw) ~= expectedLen
         return;
     end
@@ -98,20 +95,18 @@ function [Seq, ok] = loadSequencePacket(Seq, rawBytes)
         return;
     end
 
-    % Parse steps (20 bytes each)
+    % Parse steps (12 bytes each: t_ms[u32], opcode[u8], target[u8], param_u8[u8], pad[u8], val1[f32])
     steps = repmat(struct('t_s', 0.0, 'opcode', uint8(0), 'target', uint8(0), ...
-                          'param_u8', uint8(0), 'val1', 0.0, 'val2', 0.0, 'param_u32', uint32(0)), nSteps, 1);
+                          'param_u8', uint8(0), 'val1', 0.0), nSteps, 1);
     off = 9;
     for k = 1:nSteps
-        b = raw(off : off + 19);
-        steps(k).t_s       = double(typecast(b(1:4),   'uint32')) * 1e-3;
-        steps(k).opcode    = b(5);
-        steps(k).target    = b(6);
-        steps(k).param_u8  = b(7);
-        steps(k).val1      = double(typecast(b(9:12),  'single'));
-        steps(k).val2      = double(typecast(b(13:16), 'single'));
-        steps(k).param_u32 = typecast(b(17:20), 'uint32');
-        off = off + 20;
+        b = raw(off : off + 11);
+        steps(k).t_s      = double(typecast(b(1:4),  'uint32')) * 1e-3;
+        steps(k).opcode   = b(5);
+        steps(k).target   = b(6);
+        steps(k).param_u8 = b(7);
+        steps(k).val1     = double(typecast(b(9:12), 'single'));
+        off = off + 12;
     end
 
     % Sort steps stably by T+ timestamp
@@ -139,13 +134,10 @@ function [Seq, ok] = loadSequencePacket(Seq, rawBytes)
     Seq.abort_reason      = uint8(0);
     Seq.abort_trigger_idx = uint8(0);
     Seq.seq_elapsed_s     = 0.0;
-    Seq.wait_elapsed_s    = 0.0;
     Seq.abort_elapsed_s   = 0.0;
     Seq.abort_stage       = uint8(0);
     Seq.spark_active      = false;
     Seq.redline_timers(:) = 0.0;
-    Seq.ox_ramp.active    = false;
-    Seq.fu_ramp.active    = false;
 
     ok = true;
     fprintf('[Autoseq] Loaded %d steps, %d redlines (CRC=0x%04X)\n', nSteps, nRedlines, calcCrc);
@@ -180,7 +172,6 @@ function Seq = handleControlPacket(Seq, rawBytes)
                 Seq.abort_reason      = uint8(0);
                 Seq.abort_trigger_idx = uint8(0);
                 Seq.seq_elapsed_s     = 0.0;
-                Seq.wait_elapsed_s    = 0.0;
                 Seq.abort_elapsed_s   = 0.0;
                 Seq.redline_timers(:) = 0.0;
                 fprintf('[Autoseq] ARMED (CRC=0x%04X).\n', Seq.loaded_seq_crc);
@@ -191,10 +182,7 @@ function Seq = handleControlPacket(Seq, rawBytes)
                 Seq.state             = uint8(3); % RUNNING
                 Seq.current_step      = uint8(0);
                 Seq.seq_elapsed_s     = 0.0;
-                Seq.wait_elapsed_s    = 0.0;
                 Seq.redline_timers(:) = 0.0;
-                Seq.ox_ramp.active    = false;
-                Seq.fu_ramp.active    = false;
                 fprintf('[Autoseq] RUNNING (%d steps).\n', Seq.num_steps);
             end
         case 3 % ABORT (always armed from any state!)
@@ -239,7 +227,7 @@ function [Seq, LinkStates] = tickAutosequence(Seq, dt, sensorVec, LinkStates, Sy
             if tripped
                 Seq.redline_timers(r) = Seq.redline_timers(r) + dt;
                 if Seq.redline_timers(r) >= rl.persist_s - 1e-6
-                    Seq = triggerAbort(Seq, uint8(4), uint8(r - 1));
+                    Seq = triggerAbort(Seq, uint8(3), uint8(r - 1));
                     [Seq, LinkStates] = stepAbortSequence(Seq, dt, LinkStates);
                     return;
                 end
@@ -249,22 +237,7 @@ function [Seq, LinkStates] = tickAutosequence(Seq, dt, sensorVec, LinkStates, Sy
         end
     end
 
-    % 2. Advance active throttle ramps
-    if Seq.ox_ramp.active
-        Seq.ox_ramp.el_s = Seq.ox_ramp.el_s + dt;
-        frac = min(1.0, Seq.ox_ramp.el_s / max(Seq.ox_ramp.dur_s, 1e-6));
-        LinkStates.BV_O2_04 = Seq.ox_ramp.start_v + frac * (Seq.ox_ramp.target_v - Seq.ox_ramp.start_v);
-        if frac >= 1.0, Seq.ox_ramp.active = false; end
-    end
-    if Seq.fu_ramp.active
-        Seq.fu_ramp.el_s = Seq.fu_ramp.el_s + dt;
-        frac = min(1.0, Seq.fu_ramp.el_s / max(Seq.fu_ramp.dur_s, 1e-6));
-        LinkStates.BV_FU_04 = Seq.fu_ramp.start_v + frac * (Seq.fu_ramp.target_v - Seq.fu_ramp.start_v);
-        if frac >= 1.0, Seq.fu_ramp.active = false; end
-    end
-
-    % 3. Execute all due steps at current T+ clock (stops on WAIT_COND)
-    clockHeld = false;
+    % 2. Execute all deterministic steps due at current T+ clock
     while double(Seq.current_step) < double(Seq.num_steps)
         sIdx = double(Seq.current_step) + 1;
         st   = Seq.steps(sIdx);
@@ -278,28 +251,12 @@ function [Seq, LinkStates] = tickAutosequence(Seq, dt, sensorVec, LinkStates, Sy
                 LinkStates = setValveByBit(LinkStates, double(st.target), double(st.param_u8 > 0), System);
                 Seq.current_step = uint8(sIdx);
 
-            case 1 % SET_THROTTLE
-                mask  = st.param_u8;
-                dur_s = double(st.param_u32) * 1e-3;
-                if bitand(mask, uint8(1)) ~= 0
-                    tgt = max(0.0, min(1.0, st.val1 / 100.0));
-                    if dur_s <= dt
-                        LinkStates.BV_O2_04 = tgt;
-                        Seq.ox_ramp.active  = false;
-                    else
-                        Seq.ox_ramp = struct('active', true, 'start_v', LinkStates.BV_O2_04, ...
-                                             'target_v', tgt, 'dur_s', dur_s, 'el_s', 0.0);
-                    end
-                end
-                if bitand(mask, uint8(2)) ~= 0
-                    tgt = max(0.0, min(1.0, st.val2 / 100.0));
-                    if dur_s <= dt
-                        LinkStates.BV_FU_04 = tgt;
-                        Seq.fu_ramp.active  = false;
-                    else
-                        Seq.fu_ramp = struct('active', true, 'start_v', LinkStates.BV_FU_04, ...
-                                             'target_v', tgt, 'dur_s', dur_s, 'el_s', 0.0);
-                    end
+            case 1 % SET_THROTTLE (instantaneous; target 0=BV_O2_04, 1=BV_FU_04)
+                tgt = max(0.0, min(1.0, st.val1 / 100.0));
+                if st.target == 0
+                    LinkStates.BV_O2_04 = tgt;
+                elseif st.target == 1
+                    LinkStates.BV_FU_04 = tgt;
                 end
                 Seq.current_step = uint8(sIdx);
 
@@ -308,7 +265,7 @@ function [Seq, LinkStates] = tickAutosequence(Seq, dt, sensorVec, LinkStates, Sy
                 LinkStates.IGN   = double(Seq.spark_active);
                 Seq.current_step = uint8(sIdx);
 
-            case 3 % CHECK_COND (instant gate at T+; abort if false)
+            case 3 % CHECK_COND (instant deterministic gate at T+; abort if false)
                 chIdx = double(st.target) + 1;
                 okCond = false;
                 if chIdx >= 1 && chIdx <= numel(sensorVec)
@@ -322,28 +279,6 @@ function [Seq, LinkStates] = tickAutosequence(Seq, dt, sensorVec, LinkStates, Sy
                 end
                 Seq.current_step = uint8(sIdx);
 
-            case 4 % WAIT_COND (holds T+ clock until sensor meets threshold or timeout -> ABORT)
-                chIdx = double(st.target) + 1;
-                okCond = false;
-                if chIdx >= 1 && chIdx <= numel(sensorVec)
-                    val = sensorVec(chIdx);
-                    okCond = (st.param_u8 == 0 && val >= st.val1) || (st.param_u8 == 1 && val <= st.val1);
-                end
-                if okCond
-                    Seq.wait_elapsed_s = 0.0;
-                    Seq.current_step   = uint8(sIdx);
-                else
-                    Seq.wait_elapsed_s = Seq.wait_elapsed_s + dt;
-                    timeout_s = double(st.param_u32) * 1e-3;
-                    if timeout_s > 0.0 && Seq.wait_elapsed_s >= timeout_s
-                        Seq = triggerAbort(Seq, uint8(3), uint8(sIdx - 1));
-                        [Seq, LinkStates] = stepAbortSequence(Seq, dt, LinkStates);
-                        return;
-                    end
-                    clockHeld = true;
-                    break;
-                end
-
             otherwise
                 Seq.current_step = uint8(sIdx);
         end
@@ -352,15 +287,13 @@ function [Seq, LinkStates] = tickAutosequence(Seq, dt, sensorVec, LinkStates, Sy
     % Keep IGN explicitly driven while running
     LinkStates.IGN = double(Seq.spark_active);
 
-    if double(Seq.current_step) >= double(Seq.num_steps) && ~Seq.ox_ramp.active && ~Seq.fu_ramp.active
+    if double(Seq.current_step) >= double(Seq.num_steps)
         Seq.state = uint8(4); % COMPLETE
         fprintf('[Autoseq] COMPLETE at T+%.2f s.\n', Seq.seq_elapsed_s);
         return;
     end
 
-    if ~clockHeld
-        Seq.seq_elapsed_s = Seq.seq_elapsed_s + dt;
-    end
+    Seq.seq_elapsed_s = Seq.seq_elapsed_s + dt;
 end
 
 %% --- Built-In Vehicle-Only Onboard Abort Sequence ---
@@ -372,9 +305,7 @@ function Seq = triggerAbort(Seq, reason, trigIdx)
     Seq.abort_elapsed_s   = 0.0;
     Seq.abort_stage       = uint8(0);
     Seq.spark_active      = false;
-    Seq.ox_ramp.active    = false;
-    Seq.fu_ramp.active    = false;
-    reasons = {'NONE', 'OPERATOR', 'CHECK_FAIL', 'WAIT_TIMEOUT', 'REDLINE'};
+    reasons = {'NONE', 'OPERATOR', 'CHECK_FAIL', 'REDLINE'};
     rStr = reasons{min(double(reason) + 1, numel(reasons))};
     fprintf('[Autoseq] *** ABORT TRIGGERED (%s, idx=%d) ***\n', rStr, trigIdx);
 end
