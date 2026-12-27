@@ -2,8 +2,8 @@ function [Q_ull, Q_liq, h_ull, h_int] = TankThermalModel_v2(TankNode, mdot_n2_in
 %% Tank Thermals
 % Uses forced convection w/ diffuser params from CDR. Mixes in natural
 % convection, heat transfer into constant temp 90K wall in the LOX tank
-% (hella conservative). returns out the thermal energy transfered and the
-% convection coefs.
+% when LOX is present (ambient 293.15K wall when dry/empty). Returns the
+% thermal energy transferred [J] and convection coefficients.
 
     if nargin < 2 || isempty(mdot_n2_in), mdot_n2_in = 0.0; end
     if nargin < 3 || isempty(dt), dt = 0.010; end
@@ -16,32 +16,30 @@ function [Q_ull, Q_liq, h_ull, h_int] = TankThermalModel_v2(TankNode, mdot_n2_in
     V_liq = TankNode.Liquid.V;
     V_total = TankNode.V;
 
-    % Geometry Specifications
-    % Diffuser: 1.81 in^2 area
+    % Geometry Specifications (Diffuser: 1.81 in^2 area)
     in2_to_m2 = (0.0254)^2;
     A_diff = 1.81 * in2_to_m2;                % ~1.1677e-3 m^2
     D_diff = sqrt(4.0 * A_diff / pi);          % ~0.03856 m (1.518 in)
 
     D_tank = TankNode.D;
     A_int = (pi / 4.0) * (D_tank^2);           % Liquid surface interface area [m^2]
-
     A_total = 2.0 * A_int + (4.0 * V_total / D_tank);
 
     liqFrac = max(0.0, min(1.0, V_liq / V_total));
     A_dry   = A_total * (1.0 - liqFrac);       % Surface area in contact with ullage gas
 
-    % Fixed Wall Temperature
+    % Wall temperature: 90.17 K only when LOX is actually loaded in the tank
+    hasLiquid = (V_liq > 1e-4);
     isLOX = contains(lower(TankNode.Fluid), 'oxygen') || contains(lower(TankNode.Name), 'o2');
-    if isLOX
-        T_wall = 90.17;                        % Constant steady-state LOX temperature [K]
+    if isLOX && hasLiquid
+        T_wall = 90.17;
     else
-        T_wall = 293.15;                       % Constant ambient temperature for fuel [K]
+        T_wall = 293.15;
     end
 
     % Nitrogen Transport Properties at Mean Film Temperature
     T_film = max(60.0, (T_ull + T_wall) * 0.5);
 
-    % Dense Nitrogen transport calibrations
     mu_gas = 1.78e-5 * ((T_film / 293.15)^0.75);
     k_gas  = 0.0250 * ((T_film / 293.15)^0.85);
     cp_gas = 1040.0;
@@ -67,11 +65,13 @@ function [Q_ull, Q_liq, h_ull, h_int] = TankThermalModel_v2(TankNode, mdot_n2_in
     % Heat Transfer into Tank Wall
     Qdot_wall = h_ull * A_dry * (T_wall - T_ull);
 
-    % Liquid-Gas Interface Heat Transfer
-    % Gas recirculation sweeps over the interface; scaled by diffuser/tank diameter ratio
+    % Liquid-Gas Interface Heat Transfer (only when liquid pool exists)
     h_int = h_ull * sqrt(D_diff / D_tank);
-    dT_int = T_liq - T_ull;
-    Qdot_int = h_int * A_int * dT_int;
+    if hasLiquid
+        Qdot_int = h_int * A_int * (T_liq - T_ull);
+    else
+        Qdot_int = 0.0;
+    end
 
     % Integrated Energy Terms [J]
     Q_ull = (Qdot_wall + Qdot_int) * dt;

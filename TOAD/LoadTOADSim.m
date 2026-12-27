@@ -45,8 +45,8 @@ u0 = [0; 0; constants6DoF.g * constants6DoF.m_wet; 0];
         constants6DoF.OmegaAtt = 1.25;
     else
        % Outer Loop (ASTRAv2)
-        max_x_trans = [1.0, 1.0, 0.45, 2.0, 2.0, 1.0];
-        constants6DoF.OmegaThr = 0.65;
+        max_x_trans = [1.0, 1.0, 0.45, 1.7, 1.7, 1.0];
+        constants6DoF.OmegaThr = 0.55;
         
         % Inner Loop (ASTRAv2)
         max_x_rot = [0.16, 0.16, 0.10, 1.2, 1.2, 0.30];

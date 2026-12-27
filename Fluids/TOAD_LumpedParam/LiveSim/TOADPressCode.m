@@ -1,5 +1,8 @@
 function [System, InitialState] = TOADPressCode()
-%% Press Code System Def
+% TOADPRESSCODE Minimal Viable Product (MVP) fluid topology for TOAD vehicle pressurization.
+% Focuses strictly on N2 pressurant consumption and cryogenic ullage collapse.
+% Eliminates all downstream combustors, injectors, and GSE servicing nodes.
+%
 % Topology:
 %   Nodes:
 %     1. TK_N2          - 36 L vehicle COPV (4,500 psi initial)
@@ -17,13 +20,12 @@ function [System, InitialState] = TOADPressCode()
     psi2Pa = 6894.757;
     P_atm  = 101325.0;
 
-    %% Node Geometric & Baseline Definitions
+    %% 1. Node Geometric & Baseline Definitions
     TankVolOX = 0.03075;   % m^3 (~30.75 L)
     TankVolFU = 0.03746;   % m^3 (~37.46 L)
-    TankDia   = 11.5 * 0.0254;
     TargetUllage = 0.10;
 
-    % Node 1: TK_N2 (Vehicle COPV)
+    % --- Node 1: TK_N2 (Vehicle COPV) - Flight Ready at 4,500 psi ---
     V_copv = 0.036;        % m^3 (36 L)
     P_copv0 = 4500.0 * psi2Pa;
     T_copv0 = 297.15;
@@ -39,11 +41,8 @@ function [System, InitialState] = TOADPressCode()
     % Pad unpressurized atmospheric pressure
     P_pad = P_atm; % 101325.0 Pa (14.696 psia)
 
-    % Node 2: Press_Manifold (Regulated N2 Distribution Manifold)
-    % (not physically representative but needed for sim stability, so end
-    % consumption value is overestimated slightly as it includes this
-    % volume. 2lbm maybe??)
-    V_pman = 3.0e-3;       % 3 L manifold volume
+    % --- Node 2: Press_Manifold (Regulated N2 Distribution Manifold) ---
+    V_pman = 3.0e-3;       % 3 L manifold volume (stability knee)
     props_pman = FluidProperties('Nitrogen', 'From_P_T', P_pad, 293.15);
     m_pman0 = props_pman.rho * V_pman;
     State.Nodes.Press_Manifold = struct(...
@@ -53,7 +52,7 @@ function [System, InitialState] = TOADPressCode()
         'P', P_pad, 'T', 293.15, 'h', props_pman.h, ...
         'gamma', props_pman.gamma, 'Fixed', false);
 
-    % Node 3: TK_O2_01 (Two-Zone Stratified LOX Tank)
+    % --- Node 3: TK_O2_01 (Two-Zone Stratified LOX Tank) - Unpressurized Pad State ---
     V_ull_ox = TankVolOX * TargetUllage;
     V_liq_ox = TankVolOX * (1.0 - TargetUllage);
     T_lox0   = 90.17; % K (LOX saturation at pad)
@@ -67,7 +66,7 @@ function [System, InitialState] = TOADPressCode()
 
     State.Nodes.TK_O2_01 = struct(...
         'ID', 3, 'Name', 'TK_O2_01', 'Type', 'TwoZoneTank', 'Fluid', 'Oxygen', ...
-        'V', TankVolOX, 'D', TankDia, 'P', P_pad, 'Fixed', false, ...
+        'V', TankVolOX, 'P', P_pad, 'Fixed', false, ...
         'Ullage', struct('m', m_ull_ox0, 'U', U_ull_ox0, 'V', V_ull_ox, ...
                          'P', P_pad, 'T', T_lox0, 'rho', props_ox_ull.rho, ...
                          'u', props_ox_ull.u, 'h', props_ox_ull.h, 'gamma', 1.4), ...
@@ -75,7 +74,7 @@ function [System, InitialState] = TOADPressCode()
                          'P', P_pad, 'T', T_lox0, 'rho', props_ox_liq.rho, ...
                          'u', props_ox_liq.u, 'h', props_ox_liq.h, 'gamma', 1.1));
 
-    % Node 4: TK_FU_01 (Two-Zone Stratified Fuel Tank)
+    % --- Node 4: TK_FU_01 (Two-Zone Stratified Fuel Tank) - Unpressurized Pad State ---
     V_ull_fu = TankVolFU * TargetUllage;
     V_liq_fu = TankVolFU * (1.0 - TargetUllage);
     T_fu0    = 293.15; % K
@@ -89,7 +88,7 @@ function [System, InitialState] = TOADPressCode()
 
     State.Nodes.TK_FU_01 = struct(...
         'ID', 4, 'Name', 'TK_FU_01', 'Type', 'TwoZoneTank', 'Fluid', 'IPA', ...
-        'V', TankVolFU, 'D', TankDia, 'P', P_pad, 'Fixed', false, ...
+        'V', TankVolFU, 'P', P_pad, 'Fixed', false, ...
         'Ullage', struct('m', m_ull_fu0, 'U', U_ull_fu0, 'V', V_ull_fu, ...
                          'P', P_pad, 'T', T_fu0, 'rho', props_fu_ull.rho, ...
                          'u', props_fu_ull.u, 'h', props_fu_ull.h, 'gamma', 1.4), ...
@@ -97,14 +96,14 @@ function [System, InitialState] = TOADPressCode()
                          'P', P_pad, 'T', T_fu0, 'rho', props_fu_liq.rho, ...
                          'u', props_fu_liq.u, 'h', props_fu_liq.h, 'gamma', 1.15));
 
-    % Node 5: Atmosphere
+    % --- Node 5: Atmosphere (Boundary Sink) ---
     State.Nodes.Atmosphere = struct(...
         'ID', 5, 'Name', 'Atmosphere', 'Type', 'Boundary', 'Fluid', 'Nitrogen', ...
         'V', 1.0, 'm', 1.18, 'U', 2e5, 'u', 1.7e5, 'rho', 1.18, ...
         'P', P_atm, 'T', 293.15, 'h', 2.8e5, 'gamma', 1.4, 'Fixed', true);
 
 
-    %% Link Definitions
+    %% 2. Link Definitions
     Links = struct();
 
     % 1. REG_873D: COPV -> Press_Manifold
@@ -113,32 +112,32 @@ function [System, InitialState] = TOADPressCode()
         'MaxCv', 0.70, 'Cv', 0.70, 'State', 1.0, ...
         'P_set', 563.5 * psi2Pa, 'Droop', 30 * psi2Pa, 'SPE', 0.003, 'IsOneWay', true);
 
-    % Press_OX: Press_Manifold -> TK_O2_01 Ullage Check Valve (Cv = 0.70)
+    % 2. Press_OX: Press_Manifold -> TK_O2_01 Ullage Check Valve (Cv = 0.70)
     Links.Press_OX = struct('ID', 2, 'Name', 'Press_OX', 'Type', 'Check', ...
         'Up', 'Press_Manifold', 'Down', 'TK_O2_01', 'UpPort', 'Bulk', 'DownPort', 'Ullage', ...
         'MaxCv', 0.70, 'Cv', 0.70, 'State', 1.0, 'P_crack', 0.0, 'IsOneWay', true);
 
-    % Press_FU: Press_Manifold -> TK_FU_01 Ullage Check Valve (Cv = 0.70)
+    % 3. Press_FU: Press_Manifold -> TK_FU_01 Ullage Check Valve (Cv = 0.70)
     Links.Press_FU = struct('ID', 3, 'Name', 'Press_FU', 'Type', 'Check', ...
         'Up', 'Press_Manifold', 'Down', 'TK_FU_01', 'UpPort', 'Bulk', 'DownPort', 'Ullage', ...
         'MaxCv', 0.70, 'Cv', 0.70, 'State', 1.0, 'P_crack', 0.0, 'IsOneWay', true);
 
-    % OX_Drain: TK_O2_01 Liquid Outflow Link -> Atmosphere
+    % 4. OX_Drain: TK_O2_01 Liquid Outflow Link -> Atmosphere
     Links.OX_Drain = struct('ID', 4, 'Name', 'OX_Drain', 'Type', 'Throttle', ...
         'Up', 'TK_O2_01', 'Down', 'Atmosphere', 'UpPort', 'Liquid', 'DownPort', 'Bulk', ...
         'MaxCv', 10.0, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.0, 'IsOneWay', true);
 
-    % FU_Drain: TK_FU_01 Liquid Outflow Link -> Atmosphere
+    % 5. FU_Drain: TK_FU_01 Liquid Outflow Link -> Atmosphere
     Links.FU_Drain = struct('ID', 5, 'Name', 'FU_Drain', 'Type', 'Throttle', ...
         'Up', 'TK_FU_01', 'Down', 'Atmosphere', 'UpPort', 'Liquid', 'DownPort', 'Bulk', ...
         'MaxCv', 10.0, 'Cv', 0.0, 'State', 0.0, 'Tau', 0.0, 'IsOneWay', true);
 
-    %% Thermal State Initialization
+    %% 3. Thermal State Initialization
     State.Thermal.COPV     = struct('T_layers', [293.15, 293.15, 293.15]);
     State.Thermal.TK_O2_01 = struct('T_wall', 90.17);
     State.Thermal.TK_FU_01 = struct('T_wall', 293.15);
 
-    %% Assemble Numerical Arrays and Maps for StepSimulation
+    %% 4. Assemble Numerical Arrays and Maps for StepSimulation
     nodeNames = fieldnames(State.Nodes);
     N_N = numel(nodeNames);
     firstNode = standardizeNode(State.Nodes.(nodeNames{1}));
@@ -169,7 +168,7 @@ function [System, InitialState] = TOADPressCode()
         PortMap(j, :) = [parsePortCode(LinkArray(j).UpPort), parsePortCode(LinkArray(j).DownPort)];
     end
 
-    %% Pack System Definition & Initial Link States
+    %% 5. Pack System Definition & Initial Link States
     System.Nodes     = State.Nodes;
     System.Links     = Links;
     System.NodeArray = NodeArray;
@@ -215,7 +214,7 @@ function n_std = standardizeNode(n)
                      'rho', 0.0, 'u', 0.0, 'h', 0.0, 'gamma', 1.4);
     defNode = struct(...
         'ID', 0, 'Name', '', 'Type', 'Gas', 'Fluid', 'Nitrogen', ...
-        'V', 1e-3, 'D', 0.0, 'm', 0.0, 'U', 0.0, 'u', 0.0, 'rho', 0.0, ...
+        'V', 1e-3, 'm', 0.0, 'U', 0.0, 'u', 0.0, 'rho', 0.0, ...
         'P', 101325.0, 'T', 293.15, 'h', 0.0, 'gamma', 1.4, ...
         'cstar', 0.0, 'isLit', false, 'Fixed', false, ...
         'SparkActive', false, 'TorchLit', false, ...
